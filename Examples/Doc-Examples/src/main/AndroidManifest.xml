@@ -57,6 +57,24 @@
                 android:value="com.yoctopuce.doc_examples.Doc_Examples" />
         </activity>
         <!-- generated start -->
+        <!-- generated GettingStarted_Yocto_Display_ePaper start -->
+        <activity
+            android:name=".GettingStarted_Yocto_Display_ePaper"
+            android:label="Yocto-Display-ePaper">
+            <meta-data
+                android:name="android.support.PARENT_ACTIVITY"
+                android:value="com.yoctopuce.doc_examples.Doc_Examples" />
+        </activity>
+        <!-- generated GettingStarted_Yocto_Display_ePaper stop -->   
+        <!-- generated GettingStarted_Yocto_Display_ePaper_C start -->
+        <activity
+            android:name=".GettingStarted_Yocto_Display_ePaper_C"
+            android:label="Yocto-Display-ePaper-C">
+            <meta-data
+                android:name="android.support.PARENT_ACTIVITY"
+                android:value="com.yoctopuce.doc_examples.Doc_Examples" />
+        </activity>
+        <!-- generated GettingStarted_Yocto_Display_ePaper_C stop -->   
         <!-- generated GettingStarted_Yocto_Spectral start -->
         <activity
             android:name=".GettingStarted_Yocto_Spectral"

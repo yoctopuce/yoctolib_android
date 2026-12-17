@@ -1,6 +1,6 @@
 /*********************************************************************
  *
- * $Id: YDataStream.java 69266 2025-09-25 06:31:53Z seb $
+ * $Id: YDataStream.java 70416 2025-11-21 08:13:12Z mvuilleu $
  *
  * YDataStream Class: Sequence of measured data, stored by the data logger
  *
@@ -369,7 +369,7 @@ public class YDataStream
      */
     public long get_startTimeUTC()
     {
-        return (int) (double)Math.round(_startTime);
+        return (long) (double)Math.round(_startTime);
     }
 
     /**

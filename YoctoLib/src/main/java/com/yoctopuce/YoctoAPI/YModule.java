@@ -1,5 +1,5 @@
 /*********************************************************************
- * $Id: YModule.java 69221 2025-09-23 07:20:26Z seb $
+ * $Id: YModule.java 76529 2026-10-19 16:34:41Z mvuilleu $
  *
  * YModule Class: Module control interface
  *
@@ -1088,9 +1088,11 @@ public class YModule extends YFunction
 
     /**
      * Registers the callback function that is invoked on every change of advertised value.
-     * The callback is invoked only during the execution of ySleep or yHandleEvents.
-     * This provides control over the time when the callback is triggered. For good responsiveness, remember to call
-     * one of these two functions periodically. To unregister a callback, pass a null pointer as argument.
+     * The callback is then invoked only during the execution of ySleep or yHandleEvents.
+     * This provides control over the time when the callback is triggered. For good responsiveness,
+     * remember to call one of these two functions periodically. The callback is called once juste after beeing
+     * registered, passing the current advertised value  of the function, provided that it is not an empty string.
+     * To unregister a callback, pass a null pointer as argument.
      *
      * @param callback : the callback function to call, or a null pointer. The callback function should take two
      *         arguments: the function object of which the value has changed, and the character string describing
@@ -1167,7 +1169,13 @@ public class YModule extends YFunction
      */
     public int revertFromFlash() throws YAPI_Exception
     {
-        return set_persistentSettings(PERSISTENTSETTINGS_LOADED);
+        int res;
+
+        res = set_persistentSettings(PERSISTENTSETTINGS_LOADED);
+        //noinspection DoubleNegation
+        if (!(res==YAPI.SUCCESS)) { throw new YAPI_Exception(res, "unable to trigger revert settings");}
+        _clearLazyCache();
+        return res;
     }
 
     /**
@@ -1426,7 +1434,7 @@ public class YModule extends YFunction
             sep = "";
             for (byte[] ii_1:filelist) {
                 name = _json_get_key(ii_1, "name");
-                if ((name.length() > 0) && !(name.equals("startupConf.json"))) {
+                if ((name.length() > 0) && !(name.equals("startupConf.json")) && !((name).substring(0, 1).equals("."))) {
                     if ((name).substring(name.length()-1, name.length()-1 + 1).equals("/")) {
                         file_data = "";
                     } else {

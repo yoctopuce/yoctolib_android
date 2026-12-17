@@ -31,13 +31,24 @@ class WSHandlerYocto implements WSHandlerInterface, Runnable
     private BufferedInputStream _in;
     private final Random _randGen = new Random();
     private ByteArrayOutputStream _fragments = null;
-    private boolean _closing;
-    private boolean _closed;
+
+    enum State
+    {
+        AVAIL,
+        CONNECTING,
+        CONNECTED,
+        CLOSING,
+    }
+
+    ;
+
+    private State _state;
     private Thread _thread;
 
     WSHandlerYocto(WSHandlerResponseInterface notificationHandler)
     {
         _nhandler = notificationHandler;
+        _state = State.AVAIL;
         try {
             _sha1 = MessageDigest.getInstance("SHA-1");
         } catch (NoSuchAlgorithmException e) {
@@ -45,8 +56,9 @@ class WSHandlerYocto implements WSHandlerInterface, Runnable
         }
     }
 
-    synchronized private void closeSoket()
+    synchronized private void closeSocket()
     {
+        _state = State.CLOSING;
         if (_socket != null) {
             try {
                 if (_out != null) {
@@ -58,11 +70,15 @@ class WSHandlerYocto implements WSHandlerInterface, Runnable
                 }
                 _socket.close();
             } catch (IOException e) {
-                e.printStackTrace();
+                //e.printStackTrace();
+            } finally {
+                _out = null;
+                _in = null;
+                _socket = null;
+                _state = State.AVAIL;
             }
-            _out = null;
-            _in = null;
-            _socket = null;
+        } else {
+            _state = State.AVAIL;
         }
 
     }
@@ -71,10 +87,7 @@ class WSHandlerYocto implements WSHandlerInterface, Runnable
     @Override
     public void close()
     {
-        if (_closed) {
-            return;
-        }
-        _closing = true;
+        closeSocket();
         if (_thread != null) {
             _thread.interrupt();
             try {
@@ -84,14 +97,13 @@ class WSHandlerYocto implements WSHandlerInterface, Runnable
                 Thread.currentThread().interrupt();
             }
         }
-        closeSoket();
     }
 
     @Override
     public boolean isOpen()
     {
 
-        return !isClosed() & !isClosing();
+        return _state == State.CONNECTED;
     }
 
     @Override
@@ -121,6 +133,7 @@ class WSHandlerYocto implements WSHandlerInterface, Runnable
             }
         } catch (IOException e) {
             e.printStackTrace();
+            throw new YAPI_Exception(YAPI.IO_ERROR, e.getMessage());
         }
 
     }
@@ -150,15 +163,16 @@ class WSHandlerYocto implements WSHandlerInterface, Runnable
 
 
     @Override
-    public void connect(YHTTPHub hub, boolean first_notification_connection, int mstimeout, int notifAbsPos) throws YAPI_Exception
+    public void connect(YHTTPHub hub, boolean first_notification_connection, long expiration, int notifAbsPos) throws YAPI_Exception
     {
-        long start = System.currentTimeMillis();
         boolean isredirect = false;
         String request = "GET ";
         String subDomain = hub._runtime_http_params.getSubDomain();
         request += subDomain;
-        _closed = true;
-        _closing = false;
+        if (_state != State.AVAIL) {
+            throw new YAPI_Exception(YAPI.IO_ERROR, "Websocket socket state not available");
+        }
+        _state = State.CONNECTING;
         _fragments = null;
         String host = hub.getHost();
         _nhandler.WSLOG(String.format(Locale.US, "hub(%s) try to open WS connection at %d", hub._runtime_http_params.getOriginalURL(), notifAbsPos));
@@ -169,7 +183,7 @@ class WSHandlerYocto implements WSHandlerInterface, Runnable
         }
         try {
             InetAddress addr = InetAddress.getByName(host);
-            _socket = hub.OpenConnectedSocket(addr, hub.getPort(), mstimeout);
+            _socket = hub.OpenConnectedSocket(addr, hub.getPort(), expiration);
             _socket.setTcpNoDelay(true);
             _socket.setSoTimeout(1000);
             _out = new BufferedOutputStream(_socket.getOutputStream());
@@ -192,65 +206,66 @@ class WSHandlerYocto implements WSHandlerInterface, Runnable
             _out.write(String.format("\r\nHost: %s:%d", host, hub.getPort()).getBytes(hub._yctx._defaultEncoding));
             _out.write(WS_HEADER_END.getBytes(hub._yctx._defaultEncoding));
             _out.flush();
-            _closed = false;
-
             StringBuilder header = new StringBuilder(2048);
             byte[] buffer = new byte[2048];
             boolean websock_ok = false;
-            while ((System.currentTimeMillis() - start) < mstimeout) {
-                int read = _in.read(buffer, 0, buffer.length);
-                if (read < 0) {
-                    break;
-                }
-                String part = new String(buffer, 0, read, hub._yctx._deviceCharset);
-                header.append(part);
-                int end_of_head = header.indexOf("\r\n\r\n");
-                if (end_of_head > 0) {
-                    end_of_head += 2;
-                    header.setLength(end_of_head);
-                    String fullHeader = header.toString();
-                    int endl = fullHeader.indexOf("\r\n");
-                    String firstline = fullHeader.substring(0, endl);
-                    int ofs = firstline.indexOf("HTTP/1.1 ");
-                    int endcode = firstline.indexOf(" ", 9);
-                    if (ofs != 0 || endcode == -1) {
-                        throw new YAPI_Exception(YAPI.IO_ERROR, "Invalid HTTP header");
+            while (System.currentTimeMillis() < expiration) {
+                try {
+                    int read = _in.read(buffer, 0, buffer.length);
+                    if (read < 0) {
+                        break;
                     }
-                    String httpresponse = firstline.substring(9, endcode);
-                    int httpcode = Integer.parseInt(httpresponse);
-                    if (httpcode == 301 || httpcode == 302 || httpcode == 307 || httpcode == 308) {
-                        isredirect = true;
-                    } else if (httpcode != 101) {
-                        throw new YAPI_Exception(YAPI.IO_ERROR, "hub does not support WebSocket");
-                    }
-                    ofs = fullHeader.indexOf("\r\n");
-                    while (ofs > 0 && ofs < fullHeader.length() - 2) {
-                        ofs += 2;
-                        int nextofs = header.indexOf("\r\n", ofs);
-                        int sep = header.indexOf(":", ofs);
-                        if (sep > 0 && nextofs > sep) {
-                            String field = header.substring(ofs, sep);
-                            String lowerCase = field.toLowerCase().trim();
-                            if (lowerCase.startsWith("sec-websocket-accept")) {
-                                String value = header.substring(sep + 1, nextofs);
-                                websock_ok = VerifyWebsocketKey(value);
-                                if (websock_ok) {
-                                    int start_bin = end_of_head + 2;
-                                    setupNewWSConnection(buffer, start_bin, read - start_bin);
-                                }
-                                break;
-                            } else if (isredirect && lowerCase.startsWith("location")) {
-                                String value = header.substring(sep + 1, nextofs).trim();
-                                _nhandler.WSLOG("redirect to " + value);
-                                YGenericHub.HTTPParams new_url = new YGenericHub.HTTPParams(value);
-                                // update only host, proto and port
-                                hub._runtime_http_params.updateForRedirect(new_url.getHost(), new_url.getPort(), new_url.useSecureSocket());
-                                break;
-                            }
+                    String part = new String(buffer, 0, read, hub._yctx._deviceCharset);
+                    header.append(part);
+                    int end_of_head = header.indexOf("\r\n\r\n");
+                    if (end_of_head > 0) {
+                        end_of_head += 2;
+                        header.setLength(end_of_head);
+                        String fullHeader = header.toString();
+                        int endl = fullHeader.indexOf("\r\n");
+                        String firstline = fullHeader.substring(0, endl);
+                        int ofs = firstline.indexOf("HTTP/1.1 ");
+                        int endcode = firstline.indexOf(" ", 9);
+                        if (ofs != 0 || endcode == -1) {
+                            throw new YAPI_Exception(YAPI.IO_ERROR, "Invalid HTTP header");
                         }
-                        ofs = nextofs;
+                        String httpresponse = firstline.substring(9, endcode);
+                        int httpcode = Integer.parseInt(httpresponse);
+                        if (httpcode == 301 || httpcode == 302 || httpcode == 307 || httpcode == 308) {
+                            isredirect = true;
+                        } else if (httpcode != 101) {
+                            throw new YAPI_Exception(YAPI.IO_ERROR, "hub does not support WebSocket");
+                        }
+                        ofs = fullHeader.indexOf("\r\n");
+                        while (ofs > 0 && ofs < fullHeader.length() - 2) {
+                            ofs += 2;
+                            int nextofs = header.indexOf("\r\n", ofs);
+                            int sep = header.indexOf(":", ofs);
+                            if (sep > 0 && nextofs > sep) {
+                                String field = header.substring(ofs, sep);
+                                String lowerCase = field.toLowerCase().trim();
+                                if (lowerCase.startsWith("sec-websocket-accept")) {
+                                    String value = header.substring(sep + 1, nextofs);
+                                    websock_ok = VerifyWebsocketKey(value);
+                                    if (websock_ok) {
+                                        int start_bin = end_of_head + 2;
+                                        setupNewWSConnection(buffer, start_bin, read - start_bin);
+                                    }
+                                    break;
+                                } else if (isredirect && lowerCase.startsWith("location")) {
+                                    String value = header.substring(sep + 1, nextofs).trim();
+                                    _nhandler.WSLOG("redirect to " + value);
+                                    YGenericHub.HTTPParams new_url = new YGenericHub.HTTPParams(value);
+                                    // update only host, proto and port
+                                    hub._runtime_http_params.updateForRedirect(new_url.getHost(), new_url.getPort(), new_url.useSecureSocket());
+                                    break;
+                                }
+                            }
+                            ofs = nextofs;
+                        }
+                        break;
                     }
-                    break;
+                } catch (SocketTimeoutException ignored) {
                 }
             }
             if (!isredirect && !websock_ok) {
@@ -259,22 +274,21 @@ class WSHandlerYocto implements WSHandlerInterface, Runnable
         } catch (SSLHandshakeException e) {
             throw new YAPI_Exception(YAPI.SSL_UNK_CERT, "unable to contact " + host + " :" + e.getLocalizedMessage(), e);
         } catch (SSLException e) {
-            throw new YAPI_Exception(YAPI.SSL_ERROR, e.getLocalizedMessage());
+            throw new YAPI_Exception(YAPI.SSL_ERROR, e.getLocalizedMessage(), e);
         } catch (IOException e) {
-            throw new YAPI_Exception(YAPI.IO_ERROR, e.getLocalizedMessage());
+            throw new YAPI_Exception(YAPI.IO_ERROR, e.getLocalizedMessage(), e);
         }
         if (isredirect) {
             close();
-            long spent = System.currentTimeMillis() - start;
-            if (spent < mstimeout) {
-                connect(hub, first_notification_connection, (int) (mstimeout - spent), notifAbsPos);
+            if (System.currentTimeMillis() < expiration) {
+                connect(hub, first_notification_connection, expiration, notifAbsPos);
             }
         }
     }
 
     private void setupNewWSConnection(byte[] buffer, int ofs, int len) throws YAPI_Exception
     {
-        _closing = false;
+        _state = State.CONNECTED;
         //_nhandler.WSLOG("Websocket handshake done");
         if (len > 0) {
             decodeFrame(buffer, ofs, len);
@@ -295,7 +309,7 @@ class WSHandlerYocto implements WSHandlerInterface, Runnable
         int readBytes;
 
         try {
-            while (!isClosing() && !isClosed()) {
+            while (_state == State.CONNECTED) {
                 try {
                     readBytes = _in.read(rawbuffer, ofs, max);
                 } catch (SocketTimeoutException ex) {
@@ -327,9 +341,9 @@ class WSHandlerYocto implements WSHandlerInterface, Runnable
             _nhandler.errorOnSession(YAPI.IO_ERROR, e.getLocalizedMessage());
         } catch (YAPI_Exception e) {
             _nhandler.errorOnSession(e.errorType, e.getLocalizedMessage());
+        } finally {
+            closeSocket();
         }
-        closeSoket();
-        _closed = true;
     }
 
 
@@ -388,7 +402,7 @@ class WSHandlerYocto implements WSHandlerInterface, Runnable
                     e.printStackTrace();
                     throw new YAPI_Exception(YAPI.IO_ERROR, "io error on base socket:" + e.getLocalizedMessage());
                 }
-                _closed = true;
+                _state = State.AVAIL;
             } else {
                 // unhandled packet
                 _nhandler.WSLOG(String.format(Locale.US, "unhandled packet:%x%x\n", data[ofs], data[ofs + 1]));
@@ -433,15 +447,4 @@ class WSHandlerYocto implements WSHandlerInterface, Runnable
         }
         return hdrlen + pktlen;
     }
-
-    private boolean isClosed()
-    {
-        return _closed;
-    }
-
-    private boolean isClosing()
-    {
-        return _closing;
-    }
-
 }

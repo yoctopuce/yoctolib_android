@@ -1,6 +1,6 @@
 /*********************************************************************
  *
- * $Id: YDisplayLayer.java 43619 2021-01-29 09:14:45Z mvuilleu $
+ * $Id: YDisplayLayer.java 76630 2026-10-22 15:06:56Z mvuilleu $
  *
  * YDisplayLayer Class: Image layer containing data to display
  *
@@ -39,6 +39,7 @@
 
 package com.yoctopuce.YoctoAPI;
 
+import java.util.ArrayList;
 import java.util.Locale;
 
 //--- (generated code: YDisplayLayer class start)
@@ -117,61 +118,119 @@ public class YDisplayLayer
         }
     }
 
+    public enum QRMODE {
+        UPCASE_ECCL(0),
+        UPCASE_ECCM(1),
+        UPCASE_ECCQ(2),
+        UPCASE_ECCH(3),
+        BYTES_ECCL(4),
+        BYTES_ECCM(5),
+        BYTES_ECCQ(6),
+        BYTES_ECCH(7);
+        public final int value;
+        QRMODE(int val)
+        {
+            this.value = val;
+        }
+        public static QRMODE fromInt(int intval)
+        {
+            switch(intval) {
+            case 0:
+                return UPCASE_ECCL;
+            case 1:
+                return UPCASE_ECCM;
+            case 2:
+                return UPCASE_ECCQ;
+            case 3:
+                return UPCASE_ECCH;
+            case 4:
+                return BYTES_ECCL;
+            case 5:
+                return BYTES_ECCM;
+            case 6:
+                return BYTES_ECCQ;
+            case 7:
+                return BYTES_ECCH;
+            }
+            return null;
+        }
+    }
+
+    public static final int NO_INK = -1;
+    public static final int BG_INK = -2;
+    public static final int FG_INK = -3;
+    protected String _cmdbuff = "";
+    protected boolean _hidden = false;
+    protected int _polyPrevX = 0;
+    protected int _polyPrevY = 0;
 
     //--- (end of generated code: YDisplayLayer definitions)
 
     private YDisplay _display;
+    private final YAPIContext _yapi;
     private int _id;
-    private StringBuilder _cmdbuff;
-    private Boolean _hidden;
-
-    // internal function to flush any pending command for this layer
-    public synchronized int flush_now()  throws YAPI_Exception
-    {
-        int res = YAPI.SUCCESS;
-        if (_cmdbuff.length() > 0) {
-            res = this._display.sendCommand(this._cmdbuff.toString());
-            _cmdbuff.setLength(0);
-        }
-        return res;
-    }
-
-    // internal function to buffer a command for this layer
-    private synchronized int command_push(String cmd)  throws YAPI_Exception
-    {
-        int res = YAPI.SUCCESS;
-
-        if (_cmdbuff.length() + cmd.length() >= 100) {
-            // force flush before, to prevent overflow
-            res = this.flush_now();
-        }
-        if (_cmdbuff.length() == 0) {
-            // always prepend layer ID first
-            _cmdbuff.append(this._id);
-        }
-        _cmdbuff.append(cmd);
-        return res;
-    }
-
-    // internal function to send a command for this layer
-    private synchronized int command_flush(String cmd)  throws YAPI_Exception
-    {
-        int res = this.command_push(cmd);
-        if (_hidden) {
-            return res;
-        }
-        return this.flush_now();
-    }
 
     public YDisplayLayer(YDisplay parent, int id)
     {
         this._display = parent;
+        this._yapi = parent._yapi;
         this._id = id;
-        this._cmdbuff = new StringBuilder(128);
         this._hidden = false;
     }
 
     //--- (generated code: YDisplayLayer implementation)
+
+    public boolean must_be_flushed()
+    {
+        return _cmdbuff.length() > 0;
+    }
+
+    public int resetHiddenFlag()
+    {
+        _hidden = false;
+        return YAPI.SUCCESS;
+    }
+
+    public int flush_now() throws YAPI_Exception
+    {
+        int res;
+        res = YAPI.SUCCESS;
+        if (_cmdbuff.length() > 0) {
+            res = _display.sendCommand(_cmdbuff);
+            _cmdbuff = "";
+        }
+        return res;
+    }
+
+    public int command_push(String cmd) throws YAPI_Exception
+    {
+        int res;
+        res = YAPI.SUCCESS;
+        if (_cmdbuff.length() + cmd.length() >= 64) {
+            // force flush before, to prevent overflow
+            flush_now();
+        }
+        if (_cmdbuff.length() == 0) {
+            // always prepend layer ID first
+            _cmdbuff = Integer.toString(_id);
+        }
+        _cmdbuff = _cmdbuff + cmd;
+        return res;
+    }
+
+    public int command_flush(String cmd) throws YAPI_Exception
+    {
+        int res;
+
+        res = command_push(cmd);
+        if (_hidden) {
+            return res;
+        }
+        if (_display.isFrozen()) {
+            return res;
+        }
+        return flush_now();
+    }
 
     /**
      * Reverts the layer to its initial state (fully transparent, default settings).
@@ -205,8 +264,11 @@ public class YDisplayLayer
     }
 
     /**
-     * Selects the pen color for all subsequent drawing functions,
-     * including text drawing. The pen color is provided as an RGB value.
+     * Selects the color to be used for all subsequent drawing functions,
+     * for filling as well as for line and text drawing.
+     * To select a different fill and outline color, use
+     * selectFillColor and selectLineColor.
+     * The pen color is provided as an RGB value.
      * For grayscale or monochrome displays, the value is
      * automatically converted to the proper range.
      *
@@ -223,7 +285,10 @@ public class YDisplayLayer
 
     /**
      * Selects the pen gray level for all subsequent drawing functions,
-     * including text drawing. The gray level is provided as a number between
+     * for filling as well as for line and text drawing.
+     * To select a different fill and outline color, use
+     * selectFillColor and selectLineColor.
+     * The gray level is provided as a number between
      * 0 (black) and 255 (white, or whichever the lightest color is).
      * For monochrome displays (without gray levels), any value
      * lower than 128 is rendered as black, and any value equal
@@ -256,21 +321,95 @@ public class YDisplayLayer
     }
 
     /**
-     * Enables or disables anti-aliasing for drawing oblique lines and circles.
-     * Anti-aliasing provides a smoother aspect when looked from far enough,
-     * but it can add fuzziness when the display is looked from very close.
-     * At the end of the day, it is your personal choice.
-     * Anti-aliasing is enabled by default on grayscale and color displays,
-     * but you can disable it if you prefer. This setting has no effect
-     * on monochrome displays.
+     * Selects the color to be used for filling rectangular bars,
+     * discs and polygons. The color is provided as an RGB value.
+     * For grayscale or monochrome displays, the value is
+     * automatically converted to the proper range.
+     * You can also use the constants FG_INK to use the
+     * default drawing colour, BG_INK to use the default
+     * background colour, and NO_INK to disable filling.
      *
-     * @param mode : true to enable anti-aliasing, false to
-     *         disable it.
+     * @param color : the desired drawing color, as a 24-bit RGB value,
+     *         or one of the constants NO_INK, FG_INK
+     *         or BG_INK
      *
      * @return YAPI.SUCCESS if the call succeeds.
      *
      * @throws YAPI_Exception on error
      */
+    public int selectFillColor(int color) throws YAPI_Exception
+    {
+        int r;
+        int g;
+        int b;
+        if (color==-1) {
+            return command_push("f_");
+        }
+        if (color==-2) {
+            return command_push("f-");
+        }
+        if (color==-3) {
+            return command_push("f.");
+        }
+        r = ((color >> 20) & 15);
+        g = ((color >> 12) & 15);
+        b = ((color >> 4) & 15);
+        return command_push(String.format(Locale.US, "f%x%x%x",r,g,b));
+    }
+
+    /**
+     * Selects the color to be used for drawing the outline of rectangular
+     * bars, discs and polygons, as well as for drawing lines and text.
+     * The color is provided as an RGB value.
+     * For grayscale or monochrome displays, the value is
+     * automatically converted to the proper range.
+     * You can also use the constants FG_INK to use the
+     * default drawing colour, BG_INK to use the default
+     * background colour, and NO_INK to disable outline drawing.
+     *
+     * @param color : the desired drawing color, as a 24-bit RGB value,
+     *         or one of the constants NO_INK, FG_INK
+     *         or BG_INK
+     *
+     * @return YAPI.SUCCESS if the call succeeds.
+     *
+     * @throws YAPI_Exception on error
+     */
+    public int selectLineColor(int color) throws YAPI_Exception
+    {
+        int r;
+        int g;
+        int b;
+        if (color==-1) {
+            return command_push("l_");
+        }
+        if (color==-2) {
+            return command_push("l-");
+        }
+        if (color==-3) {
+            return command_push("l*");
+        }
+        r = ((color >> 20) & 15);
+        g = ((color >> 12) & 15);
+        b = ((color >> 4) & 15);
+        return command_push(String.format(Locale.US, "l%x%x%x",r,g,b));
+    }
+
+    /**
+     * Selects the line width for drawing the outline of rectangular
+     * bars, discs and polygons, as well as for drawing lines.
+     *
+     * @param width : the desired line width, in pixels
+     *
+     * @return YAPI.SUCCESS if the call succeeds.
+     *
+     * @throws YAPI_Exception on error
+     */
+    public int selectLineWidth(int width) throws YAPI_Exception
+    {
+        return command_push(String.format(Locale.US, "t%d",width));
+    }
+
     public int setAntialiasingMode(boolean mode) throws YAPI_Exception
     {
         return command_push(String.format(Locale.US, "a%d",(mode ? 1 : 0)));
@@ -400,14 +539,26 @@ public class YDisplayLayer
      */
     public int drawText(int x,int y,ALIGN anchor,String text) throws YAPI_Exception
     {
+        int textlen;
+        String destname;
+        textlen = text.length();
+        if (textlen > 60) {
+            if (textlen > 1000) {
+                _display._throw(YAPI.INVALID_ARGUMENT, "text too large (max 1000 characters)");
+                return YAPI.INVALID_ARGUMENT;
+            }
+            _display.flushLayers();
+            destname = String.format(Locale.US, "layer%d:T%d,%d,%d,",_id,x,y,anchor.value);
+            return _display.upload(destname,(text).getBytes(_yapi._deviceCharset));
+        }
         return command_flush(String.format(Locale.US, "T%d,%d,%d,%s%c",x,y,anchor.value,text,27));
     }
 
     /**
-     * Draws a GIF image at the specified position. The GIF image must have been previously
-     * uploaded to the device built-in memory. If you experience problems using an image
-     * file, check the device logs for any error message such as missing image file or bad
-     * image file format.
+     * Draws an image previously uploaded to the device filesystem, at the specified position.
+     * At present time, GIF images are the only supported image format. If you experience
+     * problems using an image file, check the device logs for any error message such as
+     * missing image file or bad image file format.
      *
      * @param x : the distance from left of layer to the left of the image, in pixels
      * @param y : the distance from top of layer to the top of the image, in pixels
@@ -423,20 +574,93 @@ public class YDisplayLayer
     }
 
     /**
+     * Draws a GIF image provided as a binary buffer at the specified position.
+     * If the image drawing must be included in an animation sequence, save it
+     * in the device filesystem first and use drawImage instead.
+     *
+     * @param x : the distance from left of layer to the left of the image, in pixels
+     * @param y : the distance from top of layer to the top of the image, in pixels
+     * @param gifimage : a binary object with the content of a GIF file
+     *
+     * @return YAPI.SUCCESS if the call succeeds.
+     *
+     * @throws YAPI_Exception on error
+     */
+    public int drawGIF(int x,int y,byte[] gifimage) throws YAPI_Exception
+    {
+        String destname;
+        _display.flushLayers();
+        destname = String.format(Locale.US, "layer%d:G,-1@%d,%d",_id,x,y);
+        return _display.upload(destname,gifimage);
+    }
+
+    /**
+     * Displays a QR code at the specified position on the layer. You can choose from several
+     * QR code representation modes, depending on the desired content type (restricted alphabet
+     * vs. all characters) and the error correction level (ECC level, which can be Low, Medium,
+     * Quartile, or High). A code with a full character set and a higher error correction level is
+     * larger than a code with a limited character set and a low error correction level. You can
+     * precalculate the size of the QR code before displaying it by calling this function with
+     * a zoom factor of zero.
+     *
+     * @param x : the distance in pixels from the left edge of the layer to the left edge of the QR code
+     * @param y : the distance in pixels from the top edge of the layer to the top edge of the QR code
+     * @param mode : the QR code encoding mode, selected from the enumeration YDisplayLayer.QRMODE:
+     *         YDisplayLayer.QRMODE_BYTES_ECCH, YDisplayLayer.QRMODE_BYTES_ECCQ,
+     *         YDisplayLayer.QRMODE_BYTES_ECCM, YDisplayLayer.QRMODE_BYTES_ECCL,
+     *         YDisplayLayer.QRMODE_UPCASE_ECCH, YDisplayLayer.QRMODE_UPCASE_ECCQ,
+     *         YDisplayLayer.QRMODE_UPCASE_ECCM, YDisplayLayer.QRMODE_UPCASE_ECCL.
+     * @param zoom : the magnification factor, between 0 (not displayed) and 16
+     *         (each point of the QR code is represented by 16x16 pixels on the screen).
+     * @param text : the text to encode in the QR code
+     *
+     * @return the size of one side of the QR code in pixels if successful.
+     *
+     * @throws YAPI_Exception on error
+     */
+    public int drawQRCode(int x,int y,QRMODE mode,int zoom,String text) throws YAPI_Exception
+    {
+        byte[] content;
+        int contentLen;
+        String destname;
+        byte[] json;
+        int qrSize;
+        content = (text).getBytes(_yapi._deviceCharset);
+        contentLen = (content).length;
+        if (zoom == 0) {
+            // no need to send actual content for computing QR code size
+            content = new byte[0];
+        }
+        _display.flushLayers();
+        destname = String.format(Locale.US, "layer%d:Q%d*%d,%d@%d,%d",_id,mode.value,zoom,contentLen,x,y);
+        json = _display._uploadEx(destname,content);
+        if ((json).length == 0) {
+            _display._throw(YAPI.IO_ERROR, "failed to receive size");
+            return YAPI.IO_ERROR;
+        }
+        qrSize = YAPIContext._atoi(_display._json_get_key(json, "size"));
+        if (qrSize >= 999) {
+            _display._throw(YAPI.INVALID_ARGUMENT, "text is too large");
+            return YAPI.INVALID_ARGUMENT;
+        }
+        return qrSize;
+    }
+
+    /**
      * Draws a bitmap at the specified position. The bitmap is provided as a binary object,
      * where each pixel maps to a bit, from left to right and from top to bottom.
      * The most significant bit of each byte maps to the leftmost pixel, and the least
      * significant bit maps to the rightmost pixel. Bits set to 1 are drawn using the
      * layer selected pen color. Bits set to 0 are drawn using the specified background
-     * gray level, unless -1 is specified, in which case they are not drawn at all
-     * (as if transparent).
+     * color, unless NO_INK (-1) is specified, in which case they are not
+     * drawn at all (as if transparent).
      *
      * @param x : the distance from left of layer to the left of the bitmap, in pixels
      * @param y : the distance from top of layer to the top of the bitmap, in pixels
      * @param w : the width of the bitmap, in pixels
      * @param bitmap : a binary object
-     * @param bgcol : the background gray level to use for zero bits (0 = black,
-     *         255 = white), or -1 to leave the pixels unchanged
+     * @param bgcol : the RGB background color to use for zero bits, as a 24-bit RGB value,
+     *         or one of the constants NO_INK, FG_INK or BG_INK
      *
      * @return YAPI.SUCCESS if the call succeeds.
      *
@@ -445,8 +669,61 @@ public class YDisplayLayer
     public int drawBitmap(int x,int y,int w,byte[] bitmap,int bgcol) throws YAPI_Exception
     {
         String destname;
-        destname = String.format(Locale.US, "layer%d:%d,%d@%d,%d",_id,w,bgcol,x,y);
+        int r;
+        int g;
+        int b;
+        String rgbcol;
+        if ((w < 0) || (w > 512)) {
+            _display._throw(YAPI.INVALID_ARGUMENT, "bitmap width must be in range 1..512");
+            return YAPI.INVALID_ARGUMENT;
+        }
+        _display.flushLayers();
+        if (bgcol <= 255) {
+            if (bgcol >= -1) {
+                // backward-compatible behaviour (gray level)
+                rgbcol = String.format(Locale.US, "%d",bgcol);
+            } else {
+                // background color or foreground color
+                if (bgcol <= -3) {
+                    rgbcol = "#.";
+                } else {
+                    rgbcol = "#-";
+                }
+            }
+        } else {
+            // RGB color
+            r = ((bgcol >> 20) & 15);
+            g = ((bgcol >> 12) & 15);
+            b = ((bgcol >> 4) & 15);
+            rgbcol = String.format(Locale.US, "#%x%x%x",r,g,b);
+        }
+        destname = String.format(Locale.US, "layer%d:%d,%s@%d,%d",_id,w,rgbcol,x,y);
         return _display.upload(destname,bitmap);
+    }
+
+    /**
+     * Draws a color pixmap at the specified position. The pixmap is provided as a binary
+     * object, where each byte maps to one pixel. The 24 bit RGB value corresponding to each
+     * byte value is defined in the palette provided as extra argument.
+     * The palette maximal size is 8, and it is recommended to use the smallest possible
+     * palette size to optimize the size of data to be sent to the display.
+     * The height of the pixmap is implicitely given by the pixmap buffer size.
+     *
+     * @param x : the distance from left of layer to the left of the pixmap, in pixels
+     * @param y : the distance from top of layer to the top of the pixmap, in pixels
+     * @param w : the width of the pixmap, in pixels
+     * @param pixmap : a binary buffer where each byte maps to one pixel
+     * @param palette : an array of 24-bit RGB values, defining the color for each byte value in pixmap
+     *
+     * @return YAPI.SUCCESS if the call succeeds.
+     *
+     * @throws YAPI_Exception on error
+     */
+    public int drawPixmap(int x,int y,int w,byte[] pixmap,ArrayList<Integer> palette) throws YAPI_Exception
+    {
+        byte[] gifimage;
+        gifimage = _display.gifEncode(pixmap, palette, w, false);
+        return drawGIF(x, y, gifimage);
     }
 
     /**
@@ -482,6 +759,58 @@ public class YDisplayLayer
     }
 
     /**
+     * Starts drawing a polygon with the first corner at the specified position.
+     *
+     * @param x : the distance from left of layer, in pixels
+     * @param y : the distance from top of layer, in pixels
+     *
+     * @return YAPI.SUCCESS if the call succeeds.
+     *
+     * @throws YAPI_Exception on error
+     */
+    public int polygonStart(int x,int y) throws YAPI_Exception
+    {
+        _polyPrevX = x;
+        _polyPrevY = y;
+        return command_push(String.format(Locale.US, "[%d,%d",x,y));
+    }
+
+    /**
+     * Adds a point to the currently open polygon, previously opened using
+     * polygonStart.
+     *
+     * @param x : the distance from left of layer to the new point, in pixels
+     * @param y : the distance from top of layer to the new point, in pixels
+     *
+     * @return YAPI.SUCCESS if the call succeeds.
+     *
+     * @throws YAPI_Exception on error
+     */
+    public int polygonAdd(int x,int y) throws YAPI_Exception
+    {
+        int dx;
+        int dy;
+        dx = x - _polyPrevX;
+        dy = y - _polyPrevY;
+        _polyPrevX = x;
+        _polyPrevY = y;
+        return command_flush(String.format(Locale.US, ";%d,%d",dx,dy));
+    }
+
+    /**
+     * Closes the currently open polygon, fill its content the fill color currently
+     * selected for the layer, and draw its outline using the selected line color.
+     *
+     * @return YAPI.SUCCESS if the call succeeds.
+     *
+     * @throws YAPI_Exception on error
+     */
+    public int polygonEnd() throws YAPI_Exception
+    {
+        return command_flush("]");
+    }
+
+    /**
      * Outputs a message in the console area, and advances the console pointer accordingly.
      * The console pointer position is automatically moved to the beginning
      * of the next line when a newline character is met, or when the right margin
@@ -496,6 +825,18 @@ public class YDisplayLayer
      */
     public int consoleOut(String text) throws YAPI_Exception
     {
+        int textlen;
+        String destname;
+        textlen = text.length();
+        if (textlen > 60) {
+            if (textlen > 1000) {
+                _display._throw(YAPI.INVALID_ARGUMENT, "text too large (max 1000 characters)");
+                return YAPI.INVALID_ARGUMENT;
+            }
+            _display.flushLayers();
+            destname = String.format(Locale.US, "layer%d:!",_id);
+            return _display.upload(destname,(text).getBytes(_yapi._deviceCharset));
+        }
         return command_flush(String.format(Locale.US, "!%s%c",text,27));
     }
 
@@ -665,12 +1006,6 @@ public class YDisplayLayer
     public int get_layerHeight() throws YAPI_Exception
     {
         return _display.get_layerHeight();
-    }
-
-    public int resetHiddenFlag()
-    {
-        _hidden = false;
-        return YAPI.SUCCESS;
     }
 
     //--- (end of generated code: YDisplayLayer implementation)

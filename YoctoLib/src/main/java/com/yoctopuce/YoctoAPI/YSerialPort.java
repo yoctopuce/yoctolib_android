@@ -1,6 +1,6 @@
 /*********************************************************************
  *
- * $Id: YSerialPort.java 69221 2025-09-23 07:20:26Z seb $
+ * $Id: YSerialPort.java 75854 2026-09-03 14:05:28Z mvuilleu $
  *
  * Implements FindSerialPort(), the high-level API for SerialPort functions
  *
@@ -144,6 +144,16 @@ public class YSerialPort extends YFunction
     protected int _rxbuffptr = 0;
     protected int _eventPos = 0;
     protected YSnoopingCallback _eventCallback;
+    protected String _xyproto = "";
+    protected String _xyfname = "";
+    protected String _xyfattr = "";
+    protected byte[] _xyfdata = new byte[0];
+    protected int _xytotal = 0;
+    protected byte[] _xyblock = new byte[0];
+    protected int _xyavail = 0;
+    protected int _xyready = 0;
+    protected int _xyacked = 0;
+    protected boolean _xyclose;
 
     /**
      * Deprecated UpdateCallback for SerialPort
@@ -1068,9 +1078,11 @@ public class YSerialPort extends YFunction
 
     /**
      * Registers the callback function that is invoked on every change of advertised value.
-     * The callback is invoked only during the execution of ySleep or yHandleEvents.
-     * This provides control over the time when the callback is triggered. For good responsiveness, remember to call
-     * one of these two functions periodically. To unregister a callback, pass a null pointer as argument.
+     * The callback is then invoked only during the execution of ySleep or yHandleEvents.
+     * This provides control over the time when the callback is triggered. For good responsiveness,
+     * remember to call one of these two functions periodically. The callback is called once juste after beeing
+     * registered, passing the current advertised value  of the function, provided that it is not an empty string.
+     * To unregister a callback, pass a null pointer as argument.
      *
      * @param callback : the callback function to call, or a null pointer. The callback function should take two
      *         arguments: the function object of which the value has changed, and the character string describing
@@ -1594,7 +1606,8 @@ public class YSerialPort extends YFunction
         reqlen = 1024;
         buff = readBin(reqlen);
         bufflen = (buff).length;
-        if (_rxptr == currpos+bufflen) {
+        if ((bufflen > 0) && (_rxptr == currpos+bufflen)) {
+            // up to 1024 bytes in buffer, all in direction Rx
             res = (buff[0] & 0xff);
             _rxptr = currpos+1;
             _rxbuffptr = currpos;
@@ -1606,7 +1619,8 @@ public class YSerialPort extends YFunction
         reqlen = 16;
         buff = readBin(reqlen);
         bufflen = (buff).length;
-        if (_rxptr == currpos+bufflen) {
+        if ((bufflen > 0) && (_rxptr == currpos+bufflen)) {
+            // up to 16 bytes in buffer, all in direction Rx
             res = (buff[0] & 0xff);
             _rxptr = currpos+1;
             _rxbuffptr = currpos;
@@ -1956,22 +1970,26 @@ public class YSerialPort extends YFunction
             // first simulated event, use it only to initialize reference values
             _eventPos = 0;
         }
-
-        url = String.format(Locale.US, "rxmsg.json?pos=%d&maxw=0&t=0",_eventPos);
-        msgbin = _download(url);
-        msgarr = _json_get_array(msgbin);
-        msglen = msgarr.size();
-        if (msglen == 0) {
-            return YAPI.SUCCESS;
-        }
-        // last element of array is the new position
-        msglen = msglen - 1;
-        if (!(_eventCallback != null)) {
-            // first simulated event, use it only to initialize reference values
+        try {
+            url = String.format(Locale.US, "rxmsg.json?pos=%d&maxw=0&t=0",_eventPos);
+            msgbin = _download(url);
+            msgarr = _json_get_array(msgbin);
+            msglen = msgarr.size();
+            if (msglen == 0) {
+                return YAPI.SUCCESS;
+            }
+            // last element of array is the new position
+            msglen = msglen - 1;
+            if (!(_eventCallback != null)) {
+                // first simulated event, use it only to initialize reference values
+                _eventPos = _decode_json_int(msgarr.get(msglen));
+                return YAPI.SUCCESS;
+            }
             _eventPos = _decode_json_int(msgarr.get(msglen));
-            return YAPI.SUCCESS;
+        } catch (Exception ex) {
+            return YAPI.IO_ERROR;
         }
-        _eventPos = _decode_json_int(msgarr.get(msglen));
+
         idx = 0;
         while (idx < msglen) {
             _eventCallback.snoopingCallback(this, new YSnoopingRecord(new String(msgarr.get(idx), _yapi._deviceCharset)));
@@ -2543,6 +2561,277 @@ public class YSerialPort extends YFunction
             regpos = regpos + 1;
         }
         return res;
+    }
+
+    public int _xymodemQueue(String proto,byte[] buff,String fname,String attributes,boolean closeBatch) throws YAPI_Exception
+    {
+        byte[] datablock;
+
+        if (_xyproto.length() > 0) {
+            _throw(YAPI.DEVICE_BUSY, "file transfer already in progress");
+            return YAPI.DEVICE_BUSY;
+        }
+        datablock = new byte[1024];
+        _xyproto = proto;
+        _xyfname = fname;
+        _xyfattr = attributes;
+        _xyfdata = buff;
+        _xytotal = (buff).length;
+        _xyblock = datablock;
+        _xyavail = 4096;
+        _xyready = 0;
+        _xyacked = 0;
+        _xyclose = closeBatch;
+        return _xymodemProcess(proto);
+    }
+
+    public int _xymodemProcess(String proto) throws YAPI_Exception
+    {
+        int maxblocks;
+        int blksize;
+        byte[] datablock;
+        int cnt;
+        String namesuffix;
+        String fullproto;
+        byte[] json;
+        String jsonStr;
+        String errStr;
+        String state;
+        byte[] empty;
+        if (_xyproto.length() == 0) {
+            _throw(YAPI.INVALID_ARGUMENT, "no file transfer in progress");
+            return YAPI.INVALID_ARGUMENT;
+        }
+        if (proto.length() > 6) {
+            proto = (proto).substring(0, 6);
+        }
+        if (!((_xyproto).substring(0, 6).equals(proto))) {
+            _throw(YAPI.INVALID_ARGUMENT, "file transfer protocol mismatch");
+            return YAPI.INVALID_ARGUMENT;
+        }
+        if (_xyready == 0) {
+            if (proto.equals("ymodem")) {
+                if (_xyfattr.length() == 0) {
+                    namesuffix = String.format(Locale.US, ":%s %d",_xyfname,_xytotal);
+                } else {
+                    namesuffix = String.format(Locale.US, ":%s %d %s",_xyfname,_xytotal,_xyfattr);
+                }
+            } else {
+                namesuffix = "";
+            }
+        } else {
+            namesuffix = "+";
+        }
+        maxblocks = 5;
+        while ((_xyready < _xytotal) && (_xyavail >= 1040) && (maxblocks > 0)) {
+            // create a data block up to 1k
+            maxblocks = maxblocks - 1;
+            blksize = _xytotal - _xyready;
+            if (blksize >= 1024) {
+                blksize = 1024;
+                datablock = _xyblock;
+            } else {
+                datablock = new byte[blksize];
+            }
+            cnt = 0;
+            while (cnt < blksize) {
+                datablock[cnt] = (byte)((_xyfdata[_xyready + cnt] & 0xff) & 0xff);
+                cnt = cnt + 1;
+            }
+            if (_xytotal > _xyready + blksize) {
+                fullproto = String.format(Locale.US, "%s-m%s",_xyproto,namesuffix);
+            } else {
+                fullproto = String.format(Locale.US, "%s%s",_xyproto,namesuffix);
+            }
+            // backup _xyproto and clear it, to drop transfer in case of exception
+            proto = _xyproto;
+            _xyproto = "";
+            json = _uploadEx(fullproto, datablock);
+            if ((json).length == 0) {
+                _throw(YAPI.IO_ERROR, "failed to receive result from device");
+                return YAPI.IO_ERROR;
+            }
+            jsonStr = new String(json, _yapi._deviceCharset);
+            if ((jsonStr).substring(2, 2 + 3).equals("err")) {
+                // will get error message and full status from json URL below
+                maxblocks = 0;
+            } else {
+                _xyready = _xyready + blksize;
+                _xyavail = YAPIContext._atoi(_json_get_key(json, "rts"));
+                namesuffix = "+";
+            }
+            _xyproto = proto;
+        }
+        if ((_xyready == _xytotal) && (_xyavail >= 262) && (maxblocks > 0)) {
+            _xyready = _xyready + 1;
+            if (_xyclose) {
+                // schedule transfer of NUL file to end YModem batch
+                empty = new byte[0];
+                _uploadEx("ymodem:", empty);
+            }
+        }
+        YAPI.Sleep(100);
+        json = _download(String.format(Locale.US, "%s.json",(proto).substring(0, 6)));
+        state = (_json_get_key(json, "st")).substring(0, 2);
+        _xyavail = YAPIContext._atoi(_json_get_key(json, "rts"));
+        _xyacked = YAPIContext._atoi(_json_get_key(json, "ack"));
+        // Only report 100% or an error when the state machine has reached a final state
+        // But we must detect individual file completion within a multi-file batch transfer
+        if (!(_xyclose) && state.equals("BR") && (_xyacked > 1024)) {
+            state = "ZZ";
+        }
+        if (state.equals("ZZ")) {
+            // transfer completed, free binary buffer
+            empty = new byte[0];
+            _xyproto = "";
+            _xyfdata = empty;
+            _xyblock = empty;
+            // if transfer did not end successfully, report error
+            errStr = _json_get_key(json, "err");
+            if (errStr.length() > 0) {
+                _throw(YAPI.IO_ERROR, errStr);
+                return YAPI.IO_ERROR;
+            }
+            return 100;
+        }
+        // Stay at 0% unless receiver receives at least one header block
+        if (_xyacked == 0) {
+            return 0;
+        }
+        // Move to 1-99% as progress unfolds
+        cnt = _xytotal;
+        if (proto.equals("ymodem")) {
+            cnt = cnt + 256;
+        }
+        cnt = 1 + ((99 * _xyacked) / cnt);
+        if (cnt > 99) {
+            cnt = 99;
+        }
+        return cnt;
+    }
+
+    public int _xymodemAbort() throws YAPI_Exception
+    {
+        byte[] empty;
+        int res;
+        empty = new byte[0];
+        _xyproto = "";
+        _xyfname = "";
+        _xyfdata = empty;
+        _xyblock = empty;
+
+        res = _upload("xmodem!", empty);
+        // give some extra time for the state machine to abort
+        YAPI.Sleep(10);
+        return res;
+    }
+
+    /**
+     * Initiates a buffer transmit to the serial port using the standard XMODEM protocol.
+     * The function will return almost immediately, but the transfer only starts when
+     * the XMODEM receiver requests it. A few kilobytes of data are buffered within the
+     * device, ready to be sent, but the caller should repeatedly invoke method
+     * xmodemUploadMore() until it returns 100 (percent) to ensure that the
+     * file transfer completes.
+     *
+     * @param buff : the binary buffer to send
+     * @param timeoutSec : the timeout before aborting send (e.g. 60 sec)
+     * @param use1kBlocks : whether to use 1KB data blocks for faster transfer
+     *         (relatively standard XMODEM protocol extension)
+     *
+     * @return an integer in the range 0 to 100 (percentage of completion),
+     *         or a negative error code in case of failure.
+     *
+     * @throws YAPI_Exception on error
+     */
+    public int xmodemUpload(byte[] buff,int timeoutSec,boolean use1kBlocks) throws YAPI_Exception
+    {
+        String proto;
+        if (use1kBlocks) {
+            proto = String.format(Locale.US, "xmodem-1k-t%d",timeoutSec);
+        } else {
+            proto = String.format(Locale.US, "xmodem-t%d",timeoutSec);
+        }
+
+        return _xymodemQueue(proto, buff, "", "", false);
+    }
+
+    /**
+     * Continues a XMODEM upload previously started with xmodemUpload.
+     * The function will block until the data sent has been acknowledged by receiver,
+     * up to the specified timeout, and return the current percentage of completion.
+     * It should be called continuously until it returns the 100 (percent).
+     *
+     * @return an integer in the range 0 to 100 (percentage of completion),
+     *         or a negative error code in case of failure.
+     *
+     * @throws YAPI_Exception on error
+     */
+    public int xmodemUploadMore() throws YAPI_Exception
+    {
+        return _xymodemProcess("xmodem");
+    }
+
+    /**
+     * Abort any XMODEM or YMODEM data transfer previously started.
+     * @throws YAPI_Exception on error
+     */
+    public int xmodemAbort() throws YAPI_Exception
+    {
+        return _xymodemAbort();
+    }
+
+    /**
+     * Initiates a buffer transmit to the serial port using the standard YMODEM protocol.
+     * The function will return almost immediately, but the transfer only starts when
+     * the XMODEM receiver requests it. A few kilobytes of data are buffered within the
+     * device, ready to be sent, but the caller should repeatedly invoke method
+     * xmodemUploadMore() until it returns 100 (percent) to ensure that the
+     * file transfer completes.
+     *
+     * @param buff : the binary buffer to send
+     * @param timeoutSec : the timeout before aborting send (e.g. 60 sec)
+     * @param filename : the filename associated with the data in the buffer
+     * @param attributes : optional file attributes (eg. modif date timestamp in octal form),
+     *         or an empty string if no further attribute is required
+     * @param lastFile : TRUE to end the YMODEM batch session after this file,
+     *         or FALSE if more files will be sent in the same batch session
+     *
+     * @return YAPI.SUCCESS if the call succeeds.
+     *
+     * @throws YAPI_Exception on error
+     */
+    public int ymodemUpload(byte[] buff,int timeoutSec,String filename,String attributes,boolean lastFile) throws YAPI_Exception
+    {
+        String proto;
+        proto = String.format(Locale.US, "ymodem-t%d",timeoutSec);
+
+        return _xymodemQueue(proto, buff, filename, attributes, lastFile);
+    }
+
+    /**
+     * Continues a YMODEM upload previously started with ymodemUpload.
+     * The function will block until the data sent has been acknowledged by receiver,
+     * up to the specified timeout, and return the current percentage of completion.
+     * It should be called continuously until it returns the 100 (percent).
+     *
+     * @return an integer in the range 0 to 100 (percentage of completion),
+     *         or a negative error code in case of failure.
+     *
+     * @throws YAPI_Exception on error
+     */
+    public int ymodemUploadMore() throws YAPI_Exception
+    {
+        return _xymodemProcess("ymodem");
+    }
+
+    /**
+     * Abort any XMODEM or YMODEM data transfer previously started.
+     * @throws YAPI_Exception on error
+     */
+    public int ymodemAbort() throws YAPI_Exception
+    {
+        return _xymodemAbort();
     }
 
     /**

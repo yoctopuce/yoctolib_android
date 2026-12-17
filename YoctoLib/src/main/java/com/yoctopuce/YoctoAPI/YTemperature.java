@@ -1,6 +1,6 @@
 /*
  *
- *  $Id: svn_id $
+ *  $Id: yocto_temperature.java Thu, 17 Dec 2026 09:08:27 +0000 generated $
  *
  *  Implements FindTemperature(), the high-level API for Temperature functions
  *
@@ -82,6 +82,7 @@ public class YTemperature extends YSensor
     public static final int SENSORTYPE_IR = 15;
     public static final int SENSORTYPE_RES_PT1000 = 16;
     public static final int SENSORTYPE_CHANNEL_OFF = 17;
+    public static final int SENSORTYPE_TYPE_C = 18;
     public static final int SENSORTYPE_INVALID = -1;
     /**
      * invalid signalValue value
@@ -230,8 +231,8 @@ public class YTemperature extends YSensor
      *  YTemperature.SENSORTYPE_PT100_2WIRES, YTemperature.SENSORTYPE_RES_OHM,
      *  YTemperature.SENSORTYPE_RES_NTC, YTemperature.SENSORTYPE_RES_LINEAR,
      *  YTemperature.SENSORTYPE_RES_INTERNAL, YTemperature.SENSORTYPE_IR,
-     *  YTemperature.SENSORTYPE_RES_PT1000 and YTemperature.SENSORTYPE_CHANNEL_OFF corresponding to the
-     * temperature sensor type
+     *  YTemperature.SENSORTYPE_RES_PT1000, YTemperature.SENSORTYPE_CHANNEL_OFF and
+     * YTemperature.SENSORTYPE_TYPE_C corresponding to the temperature sensor type
      *
      * @throws YAPI_Exception on error
      */
@@ -259,8 +260,8 @@ public class YTemperature extends YSensor
      *  YTemperature.SENSORTYPE_PT100_2WIRES, YTemperature.SENSORTYPE_RES_OHM,
      *  YTemperature.SENSORTYPE_RES_NTC, YTemperature.SENSORTYPE_RES_LINEAR,
      *  YTemperature.SENSORTYPE_RES_INTERNAL, YTemperature.SENSORTYPE_IR,
-     *  YTemperature.SENSORTYPE_RES_PT1000 and YTemperature.SENSORTYPE_CHANNEL_OFF corresponding to the
-     * temperature sensor type
+     *  YTemperature.SENSORTYPE_RES_PT1000, YTemperature.SENSORTYPE_CHANNEL_OFF and
+     * YTemperature.SENSORTYPE_TYPE_C corresponding to the temperature sensor type
      *
      * @throws YAPI_Exception on error
      */
@@ -283,8 +284,8 @@ public class YTemperature extends YSensor
      *  YTemperature.SENSORTYPE_PT100_2WIRES, YTemperature.SENSORTYPE_RES_OHM,
      *  YTemperature.SENSORTYPE_RES_NTC, YTemperature.SENSORTYPE_RES_LINEAR,
      *  YTemperature.SENSORTYPE_RES_INTERNAL, YTemperature.SENSORTYPE_IR,
-     *  YTemperature.SENSORTYPE_RES_PT1000 and YTemperature.SENSORTYPE_CHANNEL_OFF corresponding to the
-     * temperature sensor type
+     *  YTemperature.SENSORTYPE_RES_PT1000, YTemperature.SENSORTYPE_CHANNEL_OFF and
+     * YTemperature.SENSORTYPE_TYPE_C corresponding to the temperature sensor type
      *
      * @return YAPI.SUCCESS if the call succeeds.
      *
@@ -314,8 +315,8 @@ public class YTemperature extends YSensor
      *  YTemperature.SENSORTYPE_PT100_2WIRES, YTemperature.SENSORTYPE_RES_OHM,
      *  YTemperature.SENSORTYPE_RES_NTC, YTemperature.SENSORTYPE_RES_LINEAR,
      *  YTemperature.SENSORTYPE_RES_INTERNAL, YTemperature.SENSORTYPE_IR,
-     *  YTemperature.SENSORTYPE_RES_PT1000 and YTemperature.SENSORTYPE_CHANNEL_OFF corresponding to the
-     * temperature sensor type
+     *  YTemperature.SENSORTYPE_RES_PT1000, YTemperature.SENSORTYPE_CHANNEL_OFF and
+     * YTemperature.SENSORTYPE_TYPE_C corresponding to the temperature sensor type
      *
      * @return YAPI.SUCCESS if the call succeeds.
      *
@@ -501,9 +502,11 @@ public class YTemperature extends YSensor
 
     /**
      * Registers the callback function that is invoked on every change of advertised value.
-     * The callback is invoked only during the execution of ySleep or yHandleEvents.
-     * This provides control over the time when the callback is triggered. For good responsiveness, remember to call
-     * one of these two functions periodically. To unregister a callback, pass a null pointer as argument.
+     * The callback is then invoked only during the execution of ySleep or yHandleEvents.
+     * This provides control over the time when the callback is triggered. For good responsiveness,
+     * remember to call one of these two functions periodically. The callback is called once juste after beeing
+     * registered, passing the current advertised value  of the function, provided that it is not an empty string.
+     * To unregister a callback, pass a null pointer as argument.
      *
      * @param callback : the callback function to call, or a null pointer. The callback function should take two
      *         arguments: the function object of which the value has changed, and the character string describing

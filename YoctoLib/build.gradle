@@ -12,12 +12,10 @@ android {
         aarMetadata {
          minCompileSdk = 21
         }
-        targetSdkVersion 35
     }
     buildTypes {
         release {
             minifyEnabled false
-            proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }
     }
     namespace 'com.yoctopuce.yoctolib'
@@ -35,6 +33,12 @@ android {
             keyAlias  System.getenv("ANDROID_KEY_NAME")
         }
     }
+    lint {
+        targetSdk 35
+    }
+    testOptions {
+        targetSdk 35
+    }
 }
 
 afterEvaluate {
@@ -43,7 +47,7 @@ afterEvaluate {
             release(MavenPublication) {
                 groupId 'com.yoctopuce.android'
                 artifactId 'YoctoLib'
-                version '2.1.9473'
+                version '2.1.17590'
 
                 afterEvaluate {
                     from components.release

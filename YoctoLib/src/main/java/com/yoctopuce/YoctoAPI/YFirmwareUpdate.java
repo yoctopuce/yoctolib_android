@@ -1,6 +1,6 @@
 /*********************************************************************
  *
- * $Id: YFirmwareUpdate.java 69221 2025-09-23 07:20:26Z seb $
+ * $Id: YFirmwareUpdate.java 73849 2026-05-26 09:16:28Z seb $
  *
  * Implements yFindFirmwareUpdate(), the high-level API for FirmwareUpdate functions
  *
@@ -291,7 +291,7 @@ public class YFirmwareUpdate
                     link = obj.getString("link");
                     best_rev = obj.getInt("version");
                 } catch (Exception e) {
-                    throw new YAPI_Exception(YAPI.IO_ERROR, "invalid respond form www.yoctopuce.com" + e.getLocalizedMessage());
+                    throw new YAPI_Exception(YAPI.IO_ERROR, "invalid respond form www.yoctopuce.com : " + e.getLocalizedMessage());
                 }
             } else {
                 File folder = new File(path);

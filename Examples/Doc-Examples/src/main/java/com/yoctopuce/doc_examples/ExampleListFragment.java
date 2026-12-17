@@ -21,6 +21,9 @@ public class ExampleListFragment extends ListFragment {
         mExampleList.add(new Example("Inventory (Network)", InventoryNetwork.class, false));
         mExampleList.add(new Example("Prog-MODBUS", ProgModbus.class, false));
         /** generated start */
+        /** generated GettingStarted_Yocto_Display_ePaper start */
+        mExampleList.add(new Example("Yocto-Display-ePaper", GettingStarted_Yocto_Display_ePaper.class, false));
+        /** generated GettingStarted_Yocto_Display_ePaper stop */   
         /** generated GettingStarted_Yocto_Spectral start */
         mExampleList.add(new Example("Yocto-Spectral", GettingStarted_Yocto_Spectral.class, false));
         /** generated GettingStarted_Yocto_Spectral stop */   

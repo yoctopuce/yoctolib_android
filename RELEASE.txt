@@ -1,4 +1,3 @@
-Android v2.1.9473
+Android v2.1.17590
 
-- Improve error message when RegisterHub on non configured Hubs
-- Fix example to accept -C an -V2 variants
+- Fix maven central release

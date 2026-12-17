@@ -1,6 +1,6 @@
 /*
  *
- *  $Id: GettingStarted_Yocto_Servo.java 58172 2023-11-30 17:10:23Z martinm $
+ *  $Id: GettingStarted_Yocto_Servo.java 75553 2026-08-17 15:35:10Z seb $
  *
  *  An example that shows how to use a  Yocto-Servo
  *
@@ -92,21 +92,19 @@ public class GettingStarted_Yocto_Servo extends Activity implements OnItemSelect
 
         SeekBar bar = (SeekBar) findViewById(R.id.seekBarPos);
         int newpow = bar.getProgress() * 2000 / bar.getMax() - 1000;
-        switch (view.getId()) {
-        case R.id.movePosButton:
+        int id = view.getId();
+        if (id == R.id.movePosButton) {
             try {
                 servo.move(newpow, 1000);
             } catch (YAPI_Exception e) {
                 e.printStackTrace();
             }
-            break;
-        case R.id.setPosButton:
+        } else if (id == R.id.setPosButton) {
             try {
                 servo.set_position(newpow);
             } catch (YAPI_Exception e) {
                 e.printStackTrace();
             }
-            break;
         }
 
     }

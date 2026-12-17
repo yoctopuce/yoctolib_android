@@ -1,6 +1,6 @@
 /*********************************************************************
  *
- * $Id: YWireless.java 69221 2025-09-23 07:20:26Z seb $
+ * $Id: YWireless.java 77555 2026-12-16 08:24:24Z seb $
  *
  * Implements yFindWireless(), the high-level API for Wireless functions
  *
@@ -519,9 +519,11 @@ public class YWireless extends YFunction
 
     /**
      * Registers the callback function that is invoked on every change of advertised value.
-     * The callback is invoked only during the execution of ySleep or yHandleEvents.
-     * This provides control over the time when the callback is triggered. For good responsiveness, remember to call
-     * one of these two functions periodically. To unregister a callback, pass a null pointer as argument.
+     * The callback is then invoked only during the execution of ySleep or yHandleEvents.
+     * This provides control over the time when the callback is triggered. For good responsiveness,
+     * remember to call one of these two functions periodically. The callback is called once juste after beeing
+     * registered, passing the current advertised value  of the function, provided that it is not an empty string.
+     * To unregister a callback, pass a null pointer as argument.
      *
      * @param callback : the callback function to call, or a null pointer. The callback function should take two
      *         arguments: the function object of which the value has changed, and the character string describing
@@ -590,7 +592,27 @@ public class YWireless extends YFunction
      */
     public int joinNetwork(String ssid,String securityKey) throws YAPI_Exception
     {
-        return set_wlanConfig(String.format(Locale.US, "INFRA:%s\\%s",ssid,securityKey));
+        int klen;
+        String typ;
+        String tmp;
+        klen = securityKey.length();
+        if (klen >= 44 && klen <=60) {
+            //obfuscated key
+            return set_wlanConfig(String.format(Locale.US, "INFRA:%s\\%s",ssid,securityKey));
+        } else {
+            typ = "WPA:";
+            if (klen > 4) {
+                tmp = (securityKey).substring(0, 4);
+                if (tmp.equals("WPA:")) {
+                    securityKey = (securityKey).substring(4, 4 + klen);
+                }
+                if (tmp.equals("WEP:")) {
+                    securityKey = (securityKey).substring(4, 4 + klen);
+                    typ = "WEP:";
+                }
+            }
+            return set_wlanConfig(String.format(Locale.US, "INFRA:%s\\%s%s",ssid,typ,securityKey));
+        }
     }
 
     /**

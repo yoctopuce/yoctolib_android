@@ -1,5 +1,5 @@
 /*********************************************************************
- * $Id: yHTTPRequest.java 64027 2025-01-06 15:18:30Z seb $
+ * $Id: yHTTPRequest.java 75620 2026-08-19 07:07:37Z seb $
  *
  * internal yHTTPRequest object
  *
@@ -39,7 +39,9 @@ package com.yoctopuce.YoctoAPI;
 
 import java.io.*;
 import java.net.*;
+import java.util.ArrayDeque;
 import java.util.Arrays;
+import java.util.Iterator;
 import java.util.Locale;
 
 
@@ -52,6 +54,7 @@ class yHTTPRequest implements Runnable
 
     private YGenericHub.RequestAsyncResult _resultCallback;
     private boolean _isChuckEncoded;
+    private int _chunkSize;
 
     public void kill()
     {
@@ -61,6 +64,30 @@ class yHTTPRequest implements Runnable
     private enum State
     {
         AVAIL, IN_REQUEST, STOPPED
+    }
+
+    static class YArrayDeque extends ArrayDeque<Byte>
+    {
+
+        public YArrayDeque(int size)
+        {
+            super(size);
+        }
+
+        public byte[] getAllBytes()
+        {
+            byte[] res = new byte[this.size()];
+            int i = 0;
+            for (Byte b : this) {
+                res[i++] = b;
+            }
+            return res;
+        }
+
+        public String getAsString()
+        {
+            return new String(this.getAllBytes());
+        }
     }
 
     private final YHTTPHub _hub;
@@ -76,7 +103,7 @@ class yHTTPRequest implements Runnable
     private final String _dbglabel;
     private final StringBuilder _header = new StringBuilder(1024);
     private Boolean _header_found;
-    private final ByteArrayOutputStream _result = new ByteArrayOutputStream(4096);
+    private final YArrayDeque _result = new YArrayDeque(4096);
     private long _startRequestTime;
     private long _lastReceiveTime;
     private long _requestTimeout;
@@ -87,13 +114,13 @@ class yHTTPRequest implements Runnable
         _dbglabel = dbglabel;
     }
 
-    static byte[] yTcpDownloadEx(String host, int port, String path) throws YAPI_Exception
+    static byte[] yTcpDownloadEx(String host, int port, String path, int timeout) throws YAPI_Exception
     {
         try {
             InetAddress addr = InetAddress.getByName(host);
             Socket socket = new Socket();
             SocketAddress sockaddr = new InetSocketAddress(addr, port);
-            socket.connect(sockaddr);
+            socket.connect(sockaddr, timeout);
             String request = String.format("GET %s HTTP/1.1\r\n", path);
             request += String.format("Host: %s\r\nConnection: close\r\n", host);
             request += "Accept-Encoding:\r\nUser-Agent: Yoctopuce\r\n\r\n";
@@ -116,9 +143,9 @@ class yHTTPRequest implements Runnable
         }
     }
 
-    static byte[] yTcpDownload(YAPIContext ctx, String host, int port, String path) throws YAPI_Exception
+    static byte[] yTcpDownload(YAPIContext ctx, String host, int port, String path, int timeout) throws YAPI_Exception
     {
-        byte[] raw = yTcpDownloadEx(host, port, path);
+        byte[] raw = yTcpDownloadEx(host, port, path, timeout);
         String str_raw = new String(raw);
         int pos = str_raw.indexOf("\r\n\r\n");
         if (pos <= 0) {
@@ -147,9 +174,9 @@ class yHTTPRequest implements Runnable
                 String new_url = header.substring(t_ofs, t_endl);
                 new_url = new_url.trim();
                 if (new_url.startsWith("http")) {
-                    return ctx.BasicHTTPRequest(new_url,YHTTPHub.YIO_DEFAULT_TCP_TIMEOUT,0);
+                    return ctx.BasicHTTPRequest(new_url, YHTTPHub.YIO_DEFAULT_TCP_TIMEOUT, 0);
                 } else {
-                    return yTcpDownload(ctx,host, port, new_url);
+                    return yTcpDownload(ctx, host, port, new_url, timeout);
                 }
             }
         }
@@ -204,7 +231,12 @@ class yHTTPRequest implements Runnable
         _resultCallback = resultCallback;
         boolean persistent = "&.".equals(firstLine.substring(firstLine.length() - 2));
         String header = "";
-
+        long expiration;
+        if (mstimeout > 0) {
+            expiration = System.currentTimeMillis() + mstimeout;
+        } else {
+            expiration = System.currentTimeMillis() + _hub._networkTimeoutMs;
+        }
         int cur = 0;
         int ofs = firstLine.indexOf(" ");
         header += firstLine.substring(0, ofs + 1);
@@ -246,15 +278,16 @@ class yHTTPRequest implements Runnable
                 if (!_reuse_socket) {
                     InetAddress addr = InetAddress.getByName(_hub.getHost());
                     // Creates an connected socket
-                    _socket = _hub.OpenConnectedSocket(addr, _hub.getPort(), (int)mstimeout);
+                    _socket = _hub.OpenConnectedSocket(addr, _hub.getPort(), expiration);
                     _socket.setTcpNoDelay(true);
                     _out = _socket.getOutputStream();
                     _in = _socket.getInputStream();
                 }
-                _result.reset();
+                _result.clear();
                 _header.setLength(0);
                 _header_found = false;
                 _isChuckEncoded = false;
+                _chunkSize = 0;
                 _eof = false;
 
             } catch (UnknownHostException e) {
@@ -388,10 +421,10 @@ class yHTTPRequest implements Runnable
                         int pos = _header.indexOf("\r\n\r\n");
                         if (pos > 0) {
                             pos += 4;
-                            try {
-                                _result.write(_header.substring(pos).getBytes(_hub._yctx._deviceCharset));
-                            } catch (IOException ex) {
-                                throw new YAPI_Exception(YAPI.IO_ERROR, ex.getLocalizedMessage());
+                            String tmp = _header.substring(pos);
+                            byte[] bytes = tmp.getBytes(_hub._yctx._deviceCharset);
+                            for (int i = 0; i < bytes.length; i++) {
+                                _result.addLast(bytes[i]);
                             }
                             _header_found = true;
                             _header.setLength(pos);
@@ -431,10 +464,13 @@ class yHTTPRequest implements Runnable
                             _hub.authSucceded();
                         }
                     } else {
-                        _result.write(buffer, 0, read);
+                        for (int i = 0; i < read; i++) {
+                            _result.addLast(buffer[i]);
+                        }
                     }
                     if (_reuse_socket) {
-                        if (_result.toString().endsWith("\r\n")) {
+                        String resultString = _result.getAsString();
+                        if (resultString.endsWith("\r\n")) {
                             _eof = true;
                         }
                     }
@@ -447,19 +483,73 @@ class yHTTPRequest implements Runnable
 
     byte[] getPartialResult() throws YAPI_Exception
     {
-        byte[] res;
+
         synchronized (_result) {
             if (!_header_found)
                 return null;
-            if (_result.size() == 0) {
+            if (_result.isEmpty()) {
                 if (_eof)
                     throw new YAPI_Exception(YAPI.NO_MORE_DATA, "end of file reached");
                 return null;
             }
-            res = _result.toByteArray();
-            _result.reset();
+            if (_isChuckEncoded) {
+                if (_chunkSize == 0) {
+
+                    if (_result.size() < 2) {
+                        return null;
+                    }
+                    String tmp = _result.getAsString();
+
+                    int offset = 0;
+                    StringBuilder hex_str = new StringBuilder();
+                    Iterator<Byte> iterator = _result.iterator();
+                    while (iterator.hasNext()) {
+                        Byte next = iterator.next();
+                        char c = (char) next.byteValue();
+                        if (c == '\n') {
+                            break;
+                        }
+                        hex_str.append(c);
+                        offset++;
+                    }
+                    if (!iterator.hasNext() && offset == _result.size()) {
+                        return null;
+                    }
+                    try {
+                        String string = hex_str.toString().trim();
+                        _chunkSize = Integer.parseInt(string, 16);
+                    } catch (NumberFormatException ex) {
+                        _chunkSize = 0;
+                    }
+                    // remove header
+                    for (int i = 0; i < offset + 1 && !_result.isEmpty(); i++) {
+                        _result.removeFirst();
+                    }
+                    tmp = _result.getAsString();
+                    offset++;
+                }
+                if (_chunkSize > 0 && !_result.isEmpty()) {
+                    int avail = Math.min(_chunkSize, _result.size());
+                    byte[] res = new byte[avail];
+                    for (int i = 0; i < avail; i++) {
+                        res[i] = _result.removeFirst();
+                        _chunkSize--;
+                    }
+                    String tmp = _result.getAsString();
+                    return res;
+                } else {
+                    return null;
+                }
+            } else {
+                byte[] res = new byte[_result.size()];
+                int i = 0;
+                for (Byte b : _result) {
+                    res[i++] = b;
+                }
+                _result.clear();
+                return res;
+            }
         }
-        return res;
     }
 
 
@@ -474,8 +564,13 @@ class yHTTPRequest implements Runnable
                 read = _requestProcesss();
             } while (read >= 0);
             synchronized (_result) {
-                res = _result.toByteArray();
-                _result.reset();
+                res = new byte[_result.size()];
+                int i = 0;
+                for (Byte b : _result) {
+                    res[i++] = b;
+                }
+                _result.clear();
+                String tmp = new String(res);
                 if (_isChuckEncoded) {
                     res = unpackHTTPRequest(res);
                 }
@@ -535,8 +630,12 @@ class yHTTPRequest implements Runnable
                 read = _requestProcesss();
             } while (read >= 0);
             synchronized (_result) {
-                res = _result.toByteArray();
-                _result.reset();
+                res = new byte[_result.size()];
+                int i = 0;
+                for (Byte b : _result) {
+                    res[i++] = b;
+                }
+                _result.clear();
             }
         } catch (YAPI_Exception ex) {
             errorType = ex.errorType;

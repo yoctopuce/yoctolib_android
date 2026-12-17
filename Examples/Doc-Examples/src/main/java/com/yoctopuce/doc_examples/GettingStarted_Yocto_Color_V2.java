@@ -1,6 +1,6 @@
 /*
  *
- *  $Id: GettingStarted_Yocto_Color_V2.java 58172 2023-11-30 17:10:23Z martinm $
+ *  $Id: GettingStarted_Yocto_Color_V2.java 75553 2026-08-17 15:35:10Z seb $
  *
  *  An example that shows how to use a  Yocto-Color-V2
  *
@@ -109,21 +109,19 @@ public class GettingStarted_Yocto_Color_V2 extends Activity implements OnItemSel
         SeekBar blue_bar = (SeekBar) findViewById(R.id.seekBarBlue);
         int blue = blue_bar.getProgress() * 255 / blue_bar.getMax();
         int newcolor = (red << 16) + (green << 8) + blue;
-        switch (view.getId()) {
-            case R.id.moveColorButton:
-                try {
-                    _ledCluster.rgb_move(0, _nb_leds, newcolor, 1000);
-                } catch (YAPI_Exception e) {
-                    e.printStackTrace();
-                }
-                break;
-            case R.id.setColorButton:
-                try {
-                    _ledCluster.set_rgbColor(0, _nb_leds, newcolor);
-                } catch (YAPI_Exception e) {
-                    e.printStackTrace();
-                }
-                break;
+        int id = view.getId();
+        if (id == R.id.moveColorButton) {
+            try {
+                _ledCluster.rgb_move(0, _nb_leds, newcolor, 1000);
+            } catch (YAPI_Exception e) {
+                e.printStackTrace();
+            }
+        } else if (id == R.id.setColorButton) {
+            try {
+                _ledCluster.set_rgbColor(0, _nb_leds, newcolor);
+            } catch (YAPI_Exception e) {
+                e.printStackTrace();
+            }
         }
 
     }

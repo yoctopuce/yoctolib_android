@@ -113,16 +113,28 @@ public class YAPIContext
         public enum Event
         {
 
-            PLUG, UNPLUG, CHANGE
+            PLUG, UNPLUG, CHANGE, DISCOVERY
         }
 
-        Event ev;
-        public YModule module;
+        final Event ev;
+        final public YModule module;
+        final public String serial;
+        final public String url;
 
         PlugEvent(YAPIContext yctx, Event ev, String serial)
         {
             this.ev = ev;
             this.module = YModule.FindModuleInContext(yctx, serial + ".module");
+            this.serial = serial;
+            this.url = "";
+        }
+
+        PlugEvent(YAPIContext yctx, Event ev, String serial, String url)
+        {
+            this.ev = ev;
+            this.module = null;
+            this.serial = serial;
+            this.url = url;
         }
     }
 
@@ -397,7 +409,6 @@ public class YAPIContext
     private final Object _logCallbackLock = new Object();
     private YAPI.LogCallback _logCallback;
 
-    private final Object _newHubCallbackLock = new Object();
     private YAPI.HubDiscoveryCallback _HubDiscoveryCallback;
     private final HashMap<Integer, YAPI.CalibrationHandlerCallback> _calibHandlers = new HashMap<>();
     private final YSSDP _ssdp;
@@ -416,6 +427,23 @@ public class YAPIContext
     final Object _functionCacheLock;
     private final Map<Integer, YHub> _yhub_cache = new HashMap<>();
 
+    int _dbglog_level = 0;
+
+    void dbglog(int level, String msg)
+    {
+        if (_dbglog_level >= level) {
+            System.out.println( msg);
+        }
+    }
+
+    @SuppressWarnings("CallToPrintStackTrace")
+    void dbglogExc(int level, Exception ex)
+    {
+        if (_dbglog_level >= level) {
+            ex.printStackTrace();
+        }
+    }
+
 
     //--- (generated code: YAPIContext definitions)
     protected long _defaultCacheValidity = 5;
@@ -427,8 +455,11 @@ public class YAPIContext
         String serial = newhub.getSerialNumber();
         YGenericHub previous = null;
         synchronized (_hubs) {
+            dbglog(3, String.format("Check if we already have a hub with serial %s (hubid=%d)", serial, newhub.get_hubid()));
             for (YGenericHub hub : _hubs) {
+                dbglog(5, String.format("test hub %d (%s) against %d (%s)", hub.get_hubid(), hub._URL_params.getOriginalURL(), newhub.get_hubid(), newhub._URL_params.getOriginalURL()));
                 if (!hub.isEnabled()) {
+                    dbglog(3, String.format("Skip hub %d (%s) because it's disabled", hub.get_hubid(), hub._URL_params.getOriginalURL()));
                     continue;
                 }
                 String current = hub.getSerialNumber();
@@ -455,10 +486,7 @@ public class YAPIContext
         public void HubDiscoveryCallback(String serial, String urlToRegister, String urlToUnregister)
         {
             if (urlToRegister != null) {
-                synchronized (_newHubCallbackLock) {
-                    if (_HubDiscoveryCallback != null)
-                        _HubDiscoveryCallback.yHubDiscoveryCallback(serial, urlToRegister);
-                }
+                _pushDiscoveryEvent(serial, urlToRegister);
             }
             if ((_apiMode & YAPI.DETECT_NET) != 0) {
                 if (urlToRegister != null) {
@@ -573,12 +601,15 @@ public class YAPIContext
 
     }
 
-    void _pushPlugEvent(String serial, String productName, int productId)
+    boolean _pushPlugEvent(String serial, String productName, int productId, boolean first_arrival)
     {
         if (_arrivalCallback != null) {
             synchronized (_pendingCallbacks) {
                 _pendingCallbacks.add(new PlugEvent(this, PlugEvent.Event.PLUG, serial));
+                return true;
             }
+        } else {
+            return false;
         }
     }
 
@@ -597,6 +628,15 @@ public class YAPIContext
 
             synchronized (_pendingCallbacks) {
                 _pendingCallbacks.add(new PlugEvent(this, PlugEvent.Event.UNPLUG, serial));
+            }
+        }
+    }
+
+    void _pushDiscoveryEvent(String serial, String urlToRegister)
+    {
+        if (_HubDiscoveryCallback != null) {
+            synchronized (_pendingCallbacks) {
+                _pendingCallbacks.add(new PlugEvent(this, PlugEvent.Event.DISCOVERY, serial,urlToRegister));
             }
         }
     }
@@ -747,6 +787,7 @@ public class YAPIContext
         }
         return null;
     }
+
     private String GetYAPISharedLibraryPath_internal()
     {
         return YUSBHub.getYAPISharedLibraryPath();
@@ -757,13 +798,13 @@ public class YAPIContext
         return YUSBHub.addUdevRule(force);
     }
 
-    private synchronized int _AddNewHub(String url, boolean reportConnnectionLost, InputStream request, OutputStream response, Object session) throws YAPI_Exception
+    private synchronized YGenericHub _AddNewHub(String url, boolean reportConnnectionLost, InputStream request, OutputStream response, Object session) throws YAPI_Exception
     {
         synchronized (_hubs) {
             for (YGenericHub h : _hubs) {
                 if (h.isEnabled() && h.isSameHub(url, request, response, session)) {
                     h.addKnownURL(url);
-                    return YAPI.SUCCESS;
+                    return h;
                 }
             }
         }
@@ -782,7 +823,7 @@ public class YAPIContext
                 _apiMode |= YAPI.DETECT_NET;
                 _ssdp.addCallback(_ssdpCallback);
             }
-            return YAPI.SUCCESS;
+            return null;
         } else if (parsedurl.getHost().equals("callback")) {
             if (session != null) {
                 newhub = new YHTTPHub(this, parsedurl, reportConnnectionLost, session);
@@ -793,15 +834,45 @@ public class YAPIContext
             newhub = new YHTTPHub(this, parsedurl, reportConnnectionLost, null);
         }
         newhub.startNotifications();
-        synchronized (_hubs) {
-            _hubs.add(newhub);
+        if (reportConnnectionLost) {
+            try {
+                newhub.waitIsOnline(YAPI.GetNetworkTimeout());
+                dbglog(3, "new hub= " + newhub.toString() + " Should be online : " + Boolean.toString(newhub.isOnline()));
+            } catch (YAPI_Exception ex) {
+                if (ex.errorType == YAPI.DOUBLE_ACCES) {
+                    String serialNumber = newhub.getSerialNumber();
+                    dbglog(3, "duplicate= " + newhub.get_hubid());
+                    newhub.stopNotifications();
+                    synchronized (_hubs) {
+                        for (YGenericHub h : _hubs) {
+                            if (h.getSerialNumber().equals(serialNumber)) {
+                                // url are allready merged
+                                return h;
+                            }
+                        }
+                    }
+                } else {
+                    newhub.stopNotifications();
+                }
+                throw ex;
+            }
         }
-        return YAPI.SUCCESS;
+        synchronized (_hubs) {
+            if (!_checkForDuplicateHub(newhub)) {
+                dbglog(3, "new hub= " + newhub.get_hubid() + " online=" + Boolean.toString(newhub.isOnline()));
+                _hubs.add(newhub);
+            } else {
+                dbglog(3, "drop duplicate hub " + newhub.get_hubid());
+                newhub.stopNotifications();
+            }
+        }
+        return newhub;
     }
 
 
     private void _updateDeviceList_internal(boolean forceupdate, boolean invokecallbacks) throws YAPI_Exception
     {
+        YAPI_Exception first_ex = null;
         synchronized (this) {
             // Rescan all hubs and update list of online devices
             for (YGenericHub h : _hubs) {
@@ -813,6 +884,11 @@ public class YAPIContext
                 } catch (InterruptedException e) {
                     throw new YAPI_Exception(YAPI.IO_ERROR,
                             "Thread has been interrupted");
+                } catch (YAPI_Exception ex) {
+                    if (first_ex == null) {
+                        first_ex = ex;
+                    }
+                    this._Log("Error during UpdateDeviceList:" + ex.getLocalizedMessage());
                 }
             }
         }
@@ -848,10 +924,18 @@ public class YAPIContext
                                     _removalCallback.yDeviceRemoval(evt.module);
                                 }
                                 break;
+                            case DISCOVERY:
+                                if (_HubDiscoveryCallback != null) {
+                                    _HubDiscoveryCallback.yHubDiscoveryCallback(evt.serial, evt.url);
+                                }
+                                break;
                         }
                     }
                 }
             }
+        }
+        if (first_ex != null) {
+            throw first_ex;
         }
     }
 
@@ -883,7 +967,7 @@ public class YAPIContext
             if (path.isEmpty()) {
                 path = "/";
             }
-            return yHTTPRequest.yTcpDownload(this, host, port, path);
+            return yHTTPRequest.yTcpDownload(this, host, port, path, mstimout);
         } else {
             BufferedInputStream in = null;
             try {
@@ -1060,10 +1144,9 @@ public class YAPIContext
     //cannot be generated for Java:
     //public int GetDeviceListValidity_internal()
     /**
-     * Returns the path to the dynamic YAPI library. This function is useful for debugging problems loading the
-     *  dynamic library YAPI. This function is supported by the C#, Python and VB languages. The other
-     * libraries return an
-     * empty string.
+     * Returns the path to the dynamic YAPI library. This function is useful for debugging
+     * problems loading the dynamic library YAPI. This function is supported by the C#,
+     * Python and VB languages. The other libraries return an empty string.
      *
      * @return a string containing the path of the YAPI dynamic library.
      */
@@ -1167,7 +1250,7 @@ public class YAPIContext
      * This delay impacts only the YoctoHubs and VirtualHub
      * which are accessible through the network. By default, this delay is of 20000 milliseconds,
      * but depending on your network you may want to change this delay,
-     * gor example if your network infrastructure is based on a GSM connection.
+     * for example if your network infrastructure is based on a GSM connection.
      *
      * @param networkMsTimeout : the network connection delay in milliseconds.
      *
@@ -1517,14 +1600,19 @@ public class YAPIContext
      */
     public int RegisterHub(String url) throws YAPI_Exception
     {
-        _AddNewHub(url, true, null, null, null);
-        try {
-            // Register device list
-            _updateDeviceList_internal(true, false);
-        } catch (YAPI_Exception ex) {
-            // remove hub from registred hub list
-            unregisterHubEx(url, null, null, null);
-            throw ex;
+        YGenericHub hub = _AddNewHub(url, true, null, null, null);
+        if (hub != null) {
+            try {
+                // Register device list
+                hub.updateDeviceList(true);
+            } catch (YAPI_Exception ex) {
+                // remove hub from registered hub list
+                unregisterHubEx(url, null, null, null);
+                throw ex;
+            } catch (InterruptedException e) {
+                unregisterHubEx(url, null, null, null);
+                throw new YAPI_Exception(YAPI.IO_ERROR, "Thread has been interrupted");
+            }
         }
         return YAPI.SUCCESS;
     }
@@ -1532,14 +1620,19 @@ public class YAPIContext
 
     public int RegisterHub(String url, InputStream request, OutputStream response) throws YAPI_Exception
     {
-        _AddNewHub(url, true, request, response, null);
-        try {
-            // Register device list
-            _updateDeviceList_internal(true, false);
-        } catch (YAPI_Exception ex) {
-            // remove hub from registred hub list
-            unregisterHubEx(url, request, response, null);
-            throw ex;
+        YGenericHub hub = _AddNewHub(url, true, request, response, null);
+        if (hub != null) {
+            try {
+                // Register device list
+                hub.updateDeviceList(true);
+            } catch (YAPI_Exception ex) {
+                // remove hub from registred hub list
+                unregisterHubEx(url, request, response, null);
+                throw ex;
+            } catch (InterruptedException e) {
+                unregisterHubEx(url, request, response, null);
+                throw new YAPI_Exception(YAPI.IO_ERROR, "Thread has been interrupted");
+            }
         }
         return YAPI.SUCCESS;
     }
@@ -1549,9 +1642,15 @@ public class YAPIContext
      */
     public int RegisterHubHTTPCallback(InputStream request, OutputStream response) throws YAPI_Exception
     {
-        _AddNewHub("http://callback", true, request, response, null);
-        // Register device list
-        _updateDeviceList_internal(true, false);
+        YGenericHub hub = _AddNewHub("http://callback", true, request, response, null);
+        if (hub != null) {
+            // Register device list
+            try {
+                hub.updateDeviceList(true);
+            } catch (InterruptedException e) {
+                throw new YAPI_Exception(YAPI.IO_ERROR, "Thread has been interrupted");
+            }
+        }
         return YAPI.SUCCESS;
     }
 
@@ -1711,7 +1810,7 @@ public class YAPIContext
      */
     public int UpdateDeviceList() throws YAPI_Exception
     {
-        _updateDeviceList_internal(false, true);
+        _updateDeviceList_internal(true, true);
         return YAPI.SUCCESS;
     }
 
@@ -1769,9 +1868,13 @@ public class YAPIContext
     public int Sleep(long ms_duration) throws YAPI_Exception
     {
         long end = GetTickCount() + ms_duration;
+        boolean first = true;
 
         do {
-            HandleEvents();
+            if (first || (end - GetTickCount()) > 10) {
+                HandleEvents();
+                first = false;
+            }
             if (end > GetTickCount()) {
                 try {
                     Thread.sleep(2);
@@ -1875,7 +1978,7 @@ public class YAPIContext
      */
     public void RegisterHubDiscoveryCallback(YAPI.HubDiscoveryCallback hubDiscoveryCallback)
     {
-        synchronized (_newHubCallbackLock) {
+        synchronized (_regCbLock) {
             _HubDiscoveryCallback = hubDiscoveryCallback;
         }
         try {

@@ -1,5 +1,5 @@
 /*********************************************************************
- * $Id: YAPI.java 68031 2025-07-28 12:29:56Z seb $
+ * $Id: YAPI.java 76971 2026-11-24 08:26:53Z seb $
  *
  * High-level programming interface, common to all modules
  *
@@ -60,7 +60,7 @@ public class YAPI
     public static final long INVALID_LONG = -9223372036854775807L;
     public static final int INVALID_UINT = -1;
     public static final String YOCTO_API_VERSION_STR = "2.1";
-    public static final String YOCTO_API_BUILD_STR = "69473";
+    public static final String YOCTO_API_BUILD_STR = "77590";
     public static final int YOCTO_VENDORID = 0x24e0;
     public static final int YOCTO_DEVID_FACTORYBOOT = 1;
     public static final int YOCTO_DEVID_BOOTLOADER = 2;
@@ -136,6 +136,7 @@ public class YAPI
         } else {
             return (int) crc;
         }
+
     }
 
 
@@ -374,7 +375,7 @@ public class YAPI
      */
     public static String GetAPIVersion()
     {
-        return "2.1.9473" + YUSBHub.getAPIVersion();
+        return "2.1.17590" + YUSBHub.getAPIVersion();
     }
 
     /**
@@ -768,10 +769,7 @@ public class YAPI
      */
     public static void RegisterHubDiscoveryCallback(YAPI.HubDiscoveryCallback hubDiscoveryCallback)
     {
-        YAPIContext yCtx = GetYCtx(false);
-        if (yCtx == null) {
-            return;
-        }
+        YAPIContext yCtx = GetYCtx(true);
         yCtx.RegisterHubDiscoveryCallback(hubDiscoveryCallback);
     }
 
@@ -847,10 +845,9 @@ public class YAPI
         return GetYCtx(true).GetDeviceListValidity();
     }
     /**
-     * Returns the path to the dynamic YAPI library. This function is useful for debugging problems loading the
-     *  dynamic library YAPI. This function is supported by the C#, Python and VB languages. The other
-     * libraries return an
-     * empty string.
+     * Returns the path to the dynamic YAPI library. This function is useful for debugging
+     * problems loading the dynamic library YAPI. This function is supported by the C#,
+     * Python and VB languages. The other libraries return an empty string.
      *
      * @return a string containing the path of the YAPI dynamic library.
      */
@@ -936,7 +933,7 @@ public class YAPI
      * This delay impacts only the YoctoHubs and VirtualHub
      * which are accessible through the network. By default, this delay is of 20000 milliseconds,
      * but depending on your network you may want to change this delay,
-     * gor example if your network infrastructure is based on a GSM connection.
+     * for example if your network infrastructure is based on a GSM connection.
      *
      * @param networkMsTimeout : the network connection delay in milliseconds.
      *

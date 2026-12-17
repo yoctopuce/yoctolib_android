@@ -1,12 +1,12 @@
 /*
  *
- *  $Id: svn_id $
+ *  $Id: GettingStarted_Yocto_RFID.java 72953 2026-04-24 08:12:12Z seb $
  *
- *  An example that shows how to use a  Yocto-RFID-15693
+ *  An example that shows how to use a  Yocto-RFID
  *
  *  You can find more information on our web site:
- *   Yocto-RFID-15693 documentation:
- *      https://www.yoctopuce.com/EN/products/yocto-rfid-15693/doc.html
+ *   Yocto-RFID documentation:
+ *      https://www.yoctopuce.com/EN/products/yocto-rfid/doc.html
  *   Android API Reference:
  *      https://www.yoctopuce.com/EN/doc/reference/yoctolib-android-EN.html
  *

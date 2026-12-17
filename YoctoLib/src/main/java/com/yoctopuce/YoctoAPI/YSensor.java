@@ -1,6 +1,6 @@
 /*********************************************************************
  *
- * $Id: YSensor.java 69221 2025-09-23 07:20:26Z seb $
+ * $Id: YSensor.java 77375 2026-12-08 10:39:07Z seb $
  *
  * Implements yFindSensor(), the high-level API for Sensor functions
  *
@@ -1054,9 +1054,11 @@ public class YSensor extends YFunction
 
     /**
      * Registers the callback function that is invoked on every change of advertised value.
-     * The callback is invoked only during the execution of ySleep or yHandleEvents.
-     * This provides control over the time when the callback is triggered. For good responsiveness, remember to call
-     * one of these two functions periodically. To unregister a callback, pass a null pointer as argument.
+     * The callback is then invoked only during the execution of ySleep or yHandleEvents.
+     * This provides control over the time when the callback is triggered. For good responsiveness,
+     * remember to call one of these two functions periodically. The callback is called once juste after beeing
+     * registered, passing the current advertised value  of the function, provided that it is not an empty string.
+     * To unregister a callback, pass a null pointer as argument.
      *
      * @param callback : the callback function to call, or a null pointer. The callback function should take two
      *         arguments: the function object of which the value has changed, and the character string describing
@@ -1446,7 +1448,7 @@ public class YSensor extends YFunction
         res = String.format(Locale.US, "%d",YAPI.YOCTO_CALIB_TYPE_OFS);
         idx = 0;
         while (idx < npt) {
-            res = String.format(Locale.US, "%s,%f,%f",res,rawValues.get(idx).doubleValue(),refValues.get(idx).doubleValue());
+            res = String.format(Locale.US, "%s,%s,%s",res,Double.toString(rawValues.get(idx).doubleValue()),Double.toString(refValues.get(idx).doubleValue()));
             idx = idx + 1;
         }
         return res;

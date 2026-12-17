@@ -1,6 +1,6 @@
 /*
  *
- *  $Id: GettingStarted_Yocto_PWM_Tx.java 58172 2023-11-30 17:10:23Z martinm $
+ *  $Id: GettingStarted_Yocto_PWM_Tx.java 75553 2026-08-17 15:35:10Z seb $
  *
  *  An example that shows how to use a  Yocto-PWM-Tx
  *
@@ -100,13 +100,11 @@ public class GettingStarted_Yocto_PWM_Tx extends Activity implements OnItemSelec
             pwmoutput.set_enabled(YPwmOutput.ENABLED_TRUE);
             SeekBar bar = (SeekBar) findViewById(R.id.seekBarPos);
             double newpow = bar.getProgress();
-            switch (view.getId()) {
-                case R.id.movePosButton:
-                    pwmoutput.dutyCycleMove(newpow, 1000);
-                    break;
-                case R.id.setPosButton:
-                    pwmoutput.set_dutyCycle(newpow);
-                    break;
+            int id = view.getId();
+            if (id == R.id.movePosButton) {
+                pwmoutput.dutyCycleMove(newpow, 1000);
+            } else if (id == R.id.setPosButton) {
+                pwmoutput.set_dutyCycle(newpow);
             }
 
         } catch (YAPI_Exception e) {

@@ -1,6 +1,6 @@
 /*
  *
- *  $Id: svn_id $
+ *  $Id: GettingStarted_Yocto_Pressure.java 72917 2026-04-22 10:16:20Z seb $
  *
  *  An example that shows how to use a  Yocto-Pressure
  *

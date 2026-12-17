@@ -1,6 +1,6 @@
 /*********************************************************************
  *
- * $Id: YFiles.java 69221 2025-09-23 07:20:26Z seb $
+ * $Id: YFiles.java 76529 2026-10-19 16:34:41Z mvuilleu $
  *
  * Implements yFindFiles(), the high-level API for Files functions
  *
@@ -39,7 +39,7 @@
 
 package com.yoctopuce.YoctoAPI;
 
-
+import java.util.Arrays;
 import java.util.ArrayList;
 import java.util.Locale;
 
@@ -278,9 +278,11 @@ public class YFiles extends YFunction
 
     /**
      * Registers the callback function that is invoked on every change of advertised value.
-     * The callback is invoked only during the execution of ySleep or yHandleEvents.
-     * This provides control over the time when the callback is triggered. For good responsiveness, remember to call
-     * one of these two functions periodically. To unregister a callback, pass a null pointer as argument.
+     * The callback is then invoked only during the execution of ySleep or yHandleEvents.
+     * This provides control over the time when the callback is triggered. For good responsiveness,
+     * remember to call one of these two functions periodically. The callback is called once juste after beeing
+     * registered, passing the current advertised value  of the function, provided that it is not an empty string.
+     * To unregister a callback, pass a null pointer as argument.
      *
      * @param callback : the callback function to call, or a null pointer. The callback function should take two
      *         arguments: the function object of which the value has changed, and the character string describing
@@ -423,6 +425,19 @@ public class YFiles extends YFunction
      */
     public byte[] download(String pathname) throws YAPI_Exception
     {
+        int idx;
+        int plen;
+        byte[] res;
+        plen = pathname.length();
+        idx = 0;
+        while ((idx < plen) && (pathname).substring(idx, idx + 1).equals("/")) {
+            idx = idx + 1;
+        }
+        if ((idx < plen) && (pathname).substring(idx, idx + 1).equals(".")) {
+            _throw(YAPI.INVALID_ARGUMENT, "Remote file access forbidden");
+            res = new byte[0];
+            return res;
+        }
         return _download(pathname);
     }
 
@@ -490,14 +505,11 @@ public class YFiles extends YFunction
         int part;
         int res;
         sz = (content).length;
-        if (sz == 0) {
-            res = YAPI._bincrc(content, 0, 0);
-            return res;
-        }
 
         fsver = _getVersion();
         if (fsver < 40) {
             res = YAPI._bincrc(content, 0, sz);
+            res = ((res & 0x7fffffff) - 2 * ((res >> 1) & 0x40000000));
             return res;
         }
         blkcnt = ((sz + 255) / 256);
@@ -516,7 +528,45 @@ public class YFiles extends YFunction
             blkidx = blkidx + 1;
         }
         res = (YAPI._bincrc(meta, 0, 4 * blkcnt) ^ ((int) 0xffffffff));
+        res = ((res & 0x7fffffff) - 2 * ((res >> 1) & 0x40000000));
         return res;
+    }
+
+    /**
+     * Returns true if the path given as argument meets the requirements
+     * for use on a Yoctopuce device. This method checks for the
+     * maximum file name length, total path length and forbidden
+     * characters.
+     *
+     * @param path : a string representing a path
+     *
+     * @return a boolean
+     */
+    public boolean isValidPath(String path)
+    {
+        ArrayList<String> parts = new ArrayList<>();
+        int pathLen;
+        int i;
+        String allowedChars;
+        pathLen = path.length();
+        if (pathLen > 250) {
+            return false;
+        }
+        parts = new ArrayList<>(Arrays.asList(path.split("/")));
+        for (String ii_0:parts) {
+            if (ii_0.length() > 31) {
+                return false;
+            }
+        }
+        allowedChars = "abcdefghijklmnopqrstuvwxyz./ABCDEFGHIJKLMNOPQRSTUVWXYZ 0123456789_-[]()@";
+        i = 0;
+        while (i < pathLen) {
+            if (allowedChars.indexOf((path).substring(i, i + 1)) < 0) {
+                return false;
+            }
+            i = i + 1;
+        }
+        return true;
     }
 
     /**

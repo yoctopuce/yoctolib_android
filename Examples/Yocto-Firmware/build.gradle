@@ -10,8 +10,8 @@ android {
 
 
     defaultConfig {
-        versionCode 69473
-        versionName "1.0.69473"
+        versionCode 77590
+        versionName "1.0.77590"
         minSdkVersion 21
         targetSdkVersion 33
     }
@@ -27,7 +27,6 @@ android {
     }
     buildTypes {
         release {
-            proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
             signingConfig signingConfigs.release
         }
     }

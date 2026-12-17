@@ -9,8 +9,8 @@ android {
     compileSdk 35
 
     defaultConfig {
-        versionCode 69473
-        versionName "2.0.69473"
+        versionCode 77590
+        versionName "2.0.77590"
         minSdkVersion 21
         targetSdkVersion 34
     }
@@ -25,7 +25,6 @@ android {
     }
     buildTypes {
         release {
-            proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
             signingConfig signingConfigs.release
         }
     }

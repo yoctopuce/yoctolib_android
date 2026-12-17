@@ -1,6 +1,6 @@
 /*
  *
- *  $Id: svn_id $
+ *  $Id: yocto_carbondioxide.java Thu, 17 Dec 2026 09:08:23 +0000 generated $
  *
  *  Implements FindCarbonDioxide(), the high-level API for CarbonDioxide functions
  *
@@ -61,7 +61,7 @@ public class YCarbonDioxide extends YSensor
     /**
      * invalid abcPeriod value
      */
-    public static final int ABCPERIOD_INVALID = YAPI.INVALID_UINT;
+    public static final int ABCPERIOD_INVALID = YAPI.INVALID_INT;
     /**
      * invalid command value
      */
@@ -319,9 +319,11 @@ public class YCarbonDioxide extends YSensor
 
     /**
      * Registers the callback function that is invoked on every change of advertised value.
-     * The callback is invoked only during the execution of ySleep or yHandleEvents.
-     * This provides control over the time when the callback is triggered. For good responsiveness, remember to call
-     * one of these two functions periodically. To unregister a callback, pass a null pointer as argument.
+     * The callback is then invoked only during the execution of ySleep or yHandleEvents.
+     * This provides control over the time when the callback is triggered. For good responsiveness,
+     * remember to call one of these two functions periodically. The callback is called once juste after beeing
+     * registered, passing the current advertised value  of the function, provided that it is not an empty string.
+     * To unregister a callback, pass a null pointer as argument.
      *
      * @param callback : the callback function to call, or a null pointer. The callback function should take two
      *         arguments: the function object of which the value has changed, and the character string describing
@@ -407,7 +409,7 @@ public class YCarbonDioxide extends YSensor
      */
     public int triggerForcedCalibration(double refVal) throws YAPI_Exception
     {
-        return set_command(String.format(Locale.US, "F%dC",(int) (double)Math.round(1000*refVal)));
+        return set_command(String.format(Locale.US, "F%dC",(int) (double)Math.round(refVal)));
     }
 
     /**

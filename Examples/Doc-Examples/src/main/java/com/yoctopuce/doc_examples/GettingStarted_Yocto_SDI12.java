@@ -1,6 +1,6 @@
 /*
  *
- *  $Id: svn_id $
+ *  $Id: GettingStarted_Yocto_SDI12.java 72912 2026-04-22 09:37:10Z seb $
  *
  *  An example that shows how to use a  Yocto-SDI12
  *

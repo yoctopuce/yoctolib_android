@@ -1022,9 +1022,11 @@ public class YSdi12Port extends YFunction
 
     /**
      * Registers the callback function that is invoked on every change of advertised value.
-     * The callback is invoked only during the execution of ySleep or yHandleEvents.
-     * This provides control over the time when the callback is triggered. For good responsiveness, remember to call
-     * one of these two functions periodically. To unregister a callback, pass a null pointer as argument.
+     * The callback is then invoked only during the execution of ySleep or yHandleEvents.
+     * This provides control over the time when the callback is triggered. For good responsiveness,
+     * remember to call one of these two functions periodically. The callback is called once juste after beeing
+     * registered, passing the current advertised value  of the function, provided that it is not an empty string.
+     * To unregister a callback, pass a null pointer as argument.
      *
      * @param callback : the callback function to call, or a null pointer. The callback function should take two
      *         arguments: the function object of which the value has changed, and the character string describing
@@ -1548,7 +1550,8 @@ public class YSdi12Port extends YFunction
         reqlen = 1024;
         buff = readBin(reqlen);
         bufflen = (buff).length;
-        if (_rxptr == currpos+bufflen) {
+        if ((bufflen > 0) && (_rxptr == currpos+bufflen)) {
+            // up to 1024 bytes in buffer, all in direction Rx
             res = (buff[0] & 0xff);
             _rxptr = currpos+1;
             _rxbuffptr = currpos;
@@ -1560,7 +1563,8 @@ public class YSdi12Port extends YFunction
         reqlen = 16;
         buff = readBin(reqlen);
         bufflen = (buff).length;
-        if (_rxptr == currpos+bufflen) {
+        if ((bufflen > 0) && (_rxptr == currpos+bufflen)) {
+            // up to 16 bytes in buffer, all in direction Rx
             res = (buff[0] & 0xff);
             _rxptr = currpos+1;
             _rxbuffptr = currpos;

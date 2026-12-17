@@ -1,6 +1,6 @@
 /*
  *
- *  $Id: svn_id $
+ *  $Id: yocto_pwmoutput.java Thu, 17 Dec 2026 09:08:26 +0000 generated $
  *
  *  Implements FindPwmOutput(), the high-level API for PwmOutput functions
  *
@@ -871,9 +871,11 @@ public class YPwmOutput extends YFunction
 
     /**
      * Registers the callback function that is invoked on every change of advertised value.
-     * The callback is invoked only during the execution of ySleep or yHandleEvents.
-     * This provides control over the time when the callback is triggered. For good responsiveness, remember to call
-     * one of these two functions periodically. To unregister a callback, pass a null pointer as argument.
+     * The callback is then invoked only during the execution of ySleep or yHandleEvents.
+     * This provides control over the time when the callback is triggered. For good responsiveness,
+     * remember to call one of these two functions periodically. The callback is called once juste after beeing
+     * registered, passing the current advertised value  of the function, provided that it is not an empty string.
+     * To unregister a callback, pass a null pointer as argument.
      *
      * @param callback : the callback function to call, or a null pointer. The callback function should take two
      *         arguments: the function object of which the value has changed, and the character string describing
@@ -974,7 +976,7 @@ public class YPwmOutput extends YFunction
         if (target < 0.001) {
             target = 0.001;
         }
-        newval = String.format(Locale.US, "%fHz:%d",target,ms_duration);
+        newval = String.format(Locale.US, "%sHz:%d",Double.toString(target),ms_duration);
         return set_pwmTransition(newval);
     }
 
@@ -995,7 +997,7 @@ public class YPwmOutput extends YFunction
     public int phaseMove(double target,int ms_duration) throws YAPI_Exception
     {
         String newval;
-        newval = String.format(Locale.US, "%fps:%d",target,ms_duration);
+        newval = String.format(Locale.US, "%sps:%d",Double.toString(target),ms_duration);
         return set_pwmTransition(newval);
     }
 
@@ -1063,7 +1065,7 @@ public class YPwmOutput extends YFunction
         if (target < 0.001) {
             target = 0.001;
         }
-        newval = String.format(Locale.US, "%fHz*%d",target,n_pulses);
+        newval = String.format(Locale.US, "%sHz*%d",Double.toString(target),n_pulses);
         return set_pwmTransition(newval);
     }
 

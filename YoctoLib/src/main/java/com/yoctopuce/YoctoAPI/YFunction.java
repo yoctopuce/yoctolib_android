@@ -1,5 +1,5 @@
 /*********************************************************************
- * $Id: YFunction.java 69221 2025-09-23 07:20:26Z seb $
+ * $Id: YFunction.java 75363 2026-08-03 12:54:27Z seb $
  *
  * YFunction Class (virtual class, used internally)
  *
@@ -404,9 +404,11 @@ public class YFunction
 
     /**
      * Registers the callback function that is invoked on every change of advertised value.
-     * The callback is invoked only during the execution of ySleep or yHandleEvents.
-     * This provides control over the time when the callback is triggered. For good responsiveness, remember to call
-     * one of these two functions periodically. To unregister a callback, pass a null pointer as argument.
+     * The callback is then invoked only during the execution of ySleep or yHandleEvents.
+     * This provides control over the time when the callback is triggered. For good responsiveness,
+     * remember to call one of these two functions periodically. The callback is called once juste after beeing
+     * registered, passing the current advertised value  of the function, provided that it is not an empty string.
+     * To unregister a callback, pass a null pointer as argument.
      *
      * @param callback : the callback function to call, or a null pointer. The callback function should take two
      *         arguments: the function object of which the value has changed, and the character string describing
@@ -524,6 +526,25 @@ public class YFunction
         return 0;
     }
 
+    public boolean _is_valid_pass(String passwd) throws YAPI_Exception
+    {
+        String tmp;
+        if (passwd.length() > YAPI.HASH_BUF_SIZE) {
+            tmp = String.format(Locale.US, "Password too long (max %d chars) :%s",YAPI.HASH_BUF_SIZE,passwd);
+            _throw(YAPI.INVALID_ARGUMENT, tmp);
+            return false;
+        }
+        if (passwd.indexOf("@") >=0) {
+            _throw(YAPI.INVALID_ARGUMENT, "Character @ is not allowed in password");
+            return false;
+        }
+        if (passwd.indexOf("/") >=0) {
+            _throw(YAPI.INVALID_ARGUMENT, "Character / is not allowed in password");
+            return false;
+        }
+        return true;
+    }
+
     /**
      * comment from .yc definition
      */
@@ -573,8 +594,8 @@ public class YFunction
      * SERIAL     is the serial number of the module if the module is connected or "unresolved", and
      * FUNCTIONID is  the hardware identifier of the function if the module is connected.
      * For example, this method returns Relay(MyCustomName.relay1)=RELAYLO1-123456.relay1 if the
-     * module is already connected or Relay(BadCustomeName.relay1)=unresolved if the module has
-     * not yet been connected. This method does not trigger any USB or TCP transaction and can therefore be used in
+     * module is connected or Relay(BadCustomeName.relay1)=unresolved if the module is
+     * not connected. This method does not trigger any USB or TCP transaction and can therefore be used in
      * a debugger.
      *
      * @return a string that describes the function
@@ -760,7 +781,7 @@ public class YFunction
     {
         YJSONArray array = null;
         try {
-            String s = new String(json,YAPI.DefaultEncoding);
+            String s = new String(json, YAPI.DefaultEncoding);
             YJSONString yjsonString = new YJSONString(s, 0, s.length());
             yjsonString.parse();
             return yjsonString.getString();
@@ -861,7 +882,7 @@ public class YFunction
     {
         YJSONObject jsonObject = null;
         try {
-            jsonObject = new YJSONObject(new String(json,_yapi._deviceCharset));
+            jsonObject = new YJSONObject(new String(json, _yapi._deviceCharset));
             jsonObject.parse();
         } catch (Exception ex) {
             return new byte[0];
@@ -1048,6 +1069,11 @@ public class YFunction
         }
     }
 
+    protected void _clearLazyCache()
+    {
+        clearCache();
+        _cacheExpiration = 0;
+    }
 
     /**
      * Preloads the function cache with a specified validity duration.
